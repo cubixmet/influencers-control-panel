@@ -78,7 +78,7 @@ function List({ items, loading }: { items: NotificationItem[]; loading: boolean 
             <p className="truncate text-sm font-semibold">{n.title}</p>
             <p className="line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
           </div>
-          <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium">
+          <span className="w-fit rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-medium">
             {n.audience}
           </span>
           <span className="num text-xs text-muted-foreground">{n.schedule}</span>
@@ -195,8 +195,8 @@ function NotificationsPage() {
       )}
 
       <div className="grid gap-3 xl:grid-cols-[1fr_380px]">
-        <Tabs defaultValue="all">
-          <TabsList className="flex w-full flex-wrap justify-start">
+        <Tabs defaultValue="all" className="min-w-0">
+          <TabsList className="flex h-auto min-h-9 w-full flex-wrap justify-start">
             <TabsTrigger value="all">All ({notifsList.length})</TabsTrigger>
             <TabsTrigger value="system">System ({countKind("system")})</TabsTrigger>
             <TabsTrigger value="user">User ({countKind("user")})</TabsTrigger>

@@ -401,7 +401,7 @@ function DiscoveryPage() {
             type="single"
             value={view}
             onValueChange={(v) => v && setView(v as typeof view)}
-            className="hidden rounded-md border border-border md:flex"
+            className="hidden rounded-md border border-border lg:flex"
           >
             <ToggleGroupItem value="list" aria-label="List view">
               <List className="size-4" />
@@ -432,7 +432,7 @@ function DiscoveryPage() {
       )}
 
       {/* Mobile controls */}
-      <div className="flex items-center gap-2 md:hidden">
+      <div className="flex items-center gap-2 lg:hidden">
         <div className="flex-1">
           <LocationSearch value={loc} onChange={setLoc} />
         </div>
@@ -472,7 +472,7 @@ function DiscoveryPage() {
       </p>
 
       {/* Mobile body */}
-      <div className="md:hidden">
+      <div className="lg:hidden">
         {mobileMap ? (
           <div className="h-[65vh] overflow-hidden rounded-lg border border-border">{map}</div>
         ) : (
@@ -481,7 +481,7 @@ function DiscoveryPage() {
       </div>
 
       {/* Desktop body */}
-      <div className="hidden gap-4 md:grid md:grid-cols-[240px_1fr]">
+      <div className="hidden gap-4 lg:grid lg:grid-cols-[240px_1fr]">
         <aside className="panel h-fit p-4">{filters}</aside>
         <div className={cn("grid gap-4", view === "split" && "xl:grid-cols-[1fr_380px]")}>
           {view !== "list" && (

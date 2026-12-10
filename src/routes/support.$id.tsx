@@ -331,7 +331,7 @@ function TicketConsole() {
                       {m.author}{" "}
                       <span className="num font-normal text-muted-foreground">· {m.time}</span>
                     </p>
-                    <p className="mt-1 text-sm">{m.body}</p>
+                    <p className="mt-1 break-words text-sm">{m.body}</p>
                     {m.attachmentUrl && (
                       <a
                         href={m.attachmentUrl}
@@ -396,7 +396,7 @@ function TicketConsole() {
                 )}
               </div>
             )}
-            <div className="mt-2 flex justify-between gap-2">
+            <div className="mt-2 flex flex-wrap justify-between gap-2">
               <Button
                 type="button"
                 variant="ghost"
@@ -523,7 +523,7 @@ function TicketConsole() {
                       {n.author}{" "}
                       <span className="num font-normal text-muted-foreground">· {n.time}</span>
                     </p>
-                    <p className="mt-0.5">{n.body}</p>
+                    <p className="mt-0.5 break-words">{n.body}</p>
                   </div>
                 ))
               )}

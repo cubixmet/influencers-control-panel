@@ -95,7 +95,7 @@ function Fields({
           return (
             <div
               key={f.name}
-              className="flex items-center justify-between rounded-md border border-border px-3 py-2 sm:col-span-2"
+              className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 sm:col-span-2"
             >
               <Label htmlFor={id}>{f.label}</Label>
               <Switch

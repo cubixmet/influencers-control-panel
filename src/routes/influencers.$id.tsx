@@ -207,7 +207,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-border/70 py-2 last:border-0">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-right text-sm font-medium">{value}</span>
+      <span className="min-w-0 break-words text-right text-sm font-medium">{value}</span>
     </div>
   );
 }
@@ -345,7 +345,7 @@ function InfluencerDetail() {
       </div>
 
       <Tabs defaultValue="social">
-        <TabsList className="flex w-full flex-nowrap justify-start overflow-x-auto sm:flex-wrap">
+        <TabsList className="flex h-auto min-h-9 w-full flex-nowrap justify-start overflow-x-auto sm:flex-wrap">
           <TabsTrigger value="social">Social accounts ({inf.socials.length})</TabsTrigger>
           <TabsTrigger value="portfolio">Portfolio ({inf.portfolio.length})</TabsTrigger>
           <TabsTrigger value="services">Services ({inf.services.length})</TabsTrigger>
@@ -462,8 +462,8 @@ function InfluencerDetail() {
           ) : (
             <div className="panel divide-y divide-border/70">
               {inf.services.map((s) => (
-                <div key={s.id} className="flex items-center justify-between px-4 py-3">
-                  <div>
+                <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium">{s.name}</p>
                     <p className="text-xs text-muted-foreground">Turnaround {s.turnaround}</p>
                   </div>
@@ -484,7 +484,9 @@ function InfluencerDetail() {
               <>
                 <div className="flex flex-wrap items-center gap-2">
                   <Globe className="size-4 text-primary" />
-                  <span className="num text-sm font-semibold">{inf.websiteUrl || "—"}</span>
+                  <span className="num min-w-0 break-all text-sm font-semibold">
+                    {inf.websiteUrl || "—"}
+                  </span>
                   <StatusBadge value={inf.websiteStatus} />
                   {inf.websiteUrl && (
                     <Button
@@ -539,10 +541,10 @@ function InfluencerDetail() {
           ) : (
             <div className="panel divide-y divide-border/70">
               {inf.activity.map((a, i) => (
-                <div key={i} className="flex items-center gap-3 px-4 py-2.5">
-                  <span className="size-1.5 rounded-full bg-primary" />
-                  <p className="flex-1 text-sm">{a.text}</p>
-                  <p className="num text-xs text-muted-foreground">{a.date}</p>
+                <div key={i} className="flex flex-wrap items-center gap-3 px-4 py-2.5 sm:flex-nowrap">
+                  <span className="size-1.5 shrink-0 rounded-full bg-primary" />
+                  <p className="min-w-0 flex-1 text-sm">{a.text}</p>
+                  <p className="num shrink-0 text-xs text-muted-foreground">{a.date}</p>
                 </div>
               ))}
             </div>

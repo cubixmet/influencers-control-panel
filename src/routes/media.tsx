@@ -193,7 +193,7 @@ function MediaPage() {
       </div>
 
       <div className="panel p-4">
-        <div className="mb-2 flex items-center justify-between text-xs">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1 text-xs">
           <span className="font-medium">Storage usage</span>
           <span className="num text-muted-foreground">{quotaPct}% of 5 GB allocated quota</span>
         </div>

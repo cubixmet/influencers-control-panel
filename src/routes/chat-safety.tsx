@@ -185,7 +185,7 @@ function ChatSafetyPage() {
                   Campaign: <strong className="text-foreground">{item.campaignTitle}</strong>
                 </p>
 
-                <div className="rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 font-mono text-xs text-foreground">
+                <div className="break-words rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2 font-mono text-xs text-foreground">
                   “{item.maskedSnippet}”
                 </div>
 

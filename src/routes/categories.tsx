@@ -224,11 +224,11 @@ function CategoriesPage() {
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {items.map((c, i) => (
-            <div key={c.id} className="panel flex items-center gap-3 p-3">
+            <div key={c.id} className="panel flex flex-wrap items-center gap-2 p-3 sm:gap-3">
               <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-xs font-bold text-muted-foreground">
                 {c.order}
               </span>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[140px] flex-1">
                 <p className="truncate text-sm font-semibold">{c.name}</p>
                 <p className="num text-xs text-muted-foreground">{c.creators} creators</p>
               </div>

@@ -190,14 +190,14 @@ function RootComponent() {
       </a>
       <SidebarProvider>
         <MobileNavCloser />
-        <div className="flex min-h-screen w-full min-w-0 overflow-x-hidden">
+        <div className="flex min-h-screen w-full min-w-0 overflow-x-clip">
           <AdminSidebar />
-          <SidebarInset className="min-w-0 flex-1 overflow-x-hidden bg-background">
+          <SidebarInset className="min-w-0 flex-1 overflow-x-clip bg-background">
             <AdminHeader />
             <main
               id="main-content"
               tabIndex={-1}
-              className="min-w-0 flex-1 overflow-x-hidden p-3 sm:p-4 lg:p-6 focus:outline-none"
+              className="min-w-0 flex-1 overflow-x-clip p-3 sm:p-4 lg:p-6 focus:outline-none"
             >
               {/* Required: nested routes render here. */}
               <Outlet />

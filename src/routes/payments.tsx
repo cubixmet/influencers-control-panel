@@ -329,7 +329,7 @@ function PaymentsPage() {
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4 py-2">
                   <dt className="text-xs text-muted-foreground">{k}</dt>
-                  <dd className="num text-right font-medium capitalize">{v}</dd>
+                  <dd className="num min-w-0 break-all text-right font-medium capitalize">{v}</dd>
                 </div>
               ))}
             </dl>

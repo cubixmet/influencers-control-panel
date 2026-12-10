@@ -151,7 +151,7 @@ export function AdminHeader() {
     <header className="sticky top-0 z-30 flex h-14 w-full min-w-0 items-center gap-1.5 sm:gap-2 border-b border-border bg-card/90 px-2 sm:px-4 backdrop-blur-sm">
       <SidebarTrigger className="size-9 shrink-0 sm:size-10 md:size-7" aria-label="Open menu" />
 
-      <div className="shrink-0 md:flex-none">
+      <div className="min-w-0 flex-1 md:max-w-80">
         <GlobalSearch />
       </div>
 
@@ -192,7 +192,7 @@ export function AdminHeader() {
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-80 p-0">
+          <PopoverContent align="end" className="w-[min(20rem,calc(100vw-1rem))] p-0">
             <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
               <p className="text-sm font-semibold">Notifications</p>
               {unread > 0 && (

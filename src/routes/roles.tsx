@@ -246,7 +246,9 @@ function RolesPage() {
           <table className="w-full min-w-[820px] text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                <th className="sticky left-0 bg-muted/50 px-3 py-2.5">Permission</th>
+                <th className="sticky left-0 z-10 border-r border-border/60 bg-muted/50 px-3 py-2.5">
+                  Permission
+                </th>
                 {roleTemplates.map((rt) => (
                   <th key={rt.id} className="px-3 py-2.5 text-center">
                     {rt.name}
@@ -257,7 +259,7 @@ function RolesPage() {
             <tbody>
               {modules.map((mod) => (
                 <tr key={mod} className="border-b border-border/70 last:border-0">
-                  <td className="sticky left-0 bg-card px-3 py-2.5 text-sm font-medium">
+                  <td className="sticky left-0 z-10 border-r border-border/60 bg-card px-3 py-2.5 text-sm font-medium">
                     {formatModule(mod)}
                   </td>
                   {roleTemplates.map((rt) => {
@@ -305,9 +307,12 @@ function RolesPage() {
             </div>
           ) : (
             staff.map((s) => (
-              <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
+              <div
+                key={s.id}
+                className="flex flex-wrap items-center gap-2 px-4 py-2.5 sm:flex-nowrap sm:gap-3"
+              >
                 <UserAvatar name={s.name} size={34} />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-[140px] flex-1">
                   <p className="truncate text-sm font-medium">{s.name}</p>
                   <p className="num truncate text-xs text-muted-foreground">{s.email}</p>
                 </div>

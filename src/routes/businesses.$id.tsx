@@ -107,7 +107,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-baseline justify-between gap-4 border-b border-border/70 py-2 last:border-0">
       <span className="text-xs text-muted-foreground">{label}</span>
-      <span className="text-right text-sm font-medium">{value}</span>
+      <span className="min-w-0 break-all text-right text-sm font-medium">{value}</span>
     </div>
   );
 }
@@ -322,7 +322,7 @@ function BusinessDetail() {
       )}
 
       <Tabs defaultValue="campaigns">
-        <TabsList className="flex w-full flex-wrap justify-start">
+        <TabsList className="flex h-auto min-h-9 w-full flex-wrap justify-start">
           <TabsTrigger value="campaigns">Campaigns ({bizCampaigns.length})</TabsTrigger>
           <TabsTrigger value="requirements">Requirements ({bizRequirements.length})</TabsTrigger>
           <TabsTrigger value="payments">Payments ({bizPayments.length})</TabsTrigger>

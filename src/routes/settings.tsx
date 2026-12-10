@@ -234,7 +234,7 @@ function SettingsPage() {
       />
 
       {loadError && (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
           <span>{loadError}</span>
           <Button variant="outline" size="sm" onClick={() => void loadSettings()}>
             Retry
@@ -245,7 +245,7 @@ function SettingsPage() {
       <div className="grid gap-3 lg:grid-cols-[236px_1fr]">
         <nav
           aria-label="Settings sections"
-          className="panel flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible"
+          className="panel flex min-w-0 gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible"
         >
           {navSections.map((s) => {
             const sectionItems = settingsList.filter(
@@ -283,8 +283,8 @@ function SettingsPage() {
           })}
         </nav>
 
-        <div className="panel p-4">
-          <div className="mb-4 flex items-center gap-2 border-b border-border pb-3">
+        <div className="panel min-w-0 p-4">
+          <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
             <currentSection.icon className="size-4 text-primary" />
             <h3 className="text-sm font-semibold">{currentSection.label}</h3>
             {hasChanges && (
@@ -319,7 +319,7 @@ function SettingsPage() {
                         key={setting.key}
                         className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5"
                       >
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <Label htmlFor={fieldId} className="text-sm font-medium">
                             {formatKeyLabel(setting.key)}
                           </Label>

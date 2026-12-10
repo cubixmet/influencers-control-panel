@@ -165,7 +165,7 @@ function AdminPostsModerationPage() {
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
-        <TabsList>
+        <TabsList className="flex w-full flex-nowrap justify-start overflow-x-auto sm:w-fit">
           <TabsTrigger value="ALL">All ({items.length})</TabsTrigger>
           <TabsTrigger value="FLAGGED">Flagged ({flaggedCount})</TabsTrigger>
           <TabsTrigger value="ACTIVE">Active</TabsTrigger>
@@ -230,7 +230,7 @@ function AdminPostsModerationPage() {
                       )
                     ) : null}
                   </button>
-                  <div className="min-w-0 space-y-1">
+                  <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge value={item.moderation_status.toLowerCase()} />
                       {item.is_featured && <StatusBadge value="featured" />}
@@ -256,7 +256,7 @@ function AdminPostsModerationPage() {
                     <p className="line-clamp-2 text-xs text-foreground">
                       {item.post.caption || "No caption"}
                     </p>
-                    <p className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                    <p className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                       <span>{item.post.post_type}</span>
                       <span className="inline-flex items-center gap-1">
                         <Eye className="size-3" /> {item.post.views_count} views

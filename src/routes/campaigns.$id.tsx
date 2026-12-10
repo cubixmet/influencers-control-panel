@@ -208,7 +208,7 @@ function CampaignDetail() {
               void applyStatusChange(nextStatus);
             }}
           >
-            <SelectTrigger aria-label="Campaign status" className="h-10 w-48 capitalize">
+            <SelectTrigger aria-label="Campaign status" className="h-10 w-full capitalize sm:w-48">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -265,7 +265,7 @@ function CampaignDetail() {
         </section>
 
         <section id="bids" className="panel min-w-0 flex-1 overflow-hidden">
-          <div className="flex items-center justify-between border-b border-border px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
             <h2 className="text-sm font-semibold">Creator applications &amp; bids</h2>
             <span className="num text-xs text-muted-foreground">
               {bids.filter((b) => b.status === "accepted").length} accepted · {bids.length} total

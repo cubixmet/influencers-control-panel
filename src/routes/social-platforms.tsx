@@ -448,20 +448,20 @@ function SocialPlatformsPage() {
                 </p>
               )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <Label htmlFor="cfg-oauth" className="text-sm font-normal">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-oauth" className="min-w-0 flex-1 text-sm font-normal">
                 Enable OAuth login
               </Label>
               <Switch id="cfg-oauth" checked={cfgOAuth} onCheckedChange={setCfgOAuth} />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <Label htmlFor="cfg-api" className="text-sm font-normal">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-api" className="min-w-0 flex-1 text-sm font-normal">
                 Sync follower metrics via API
               </Label>
               <Switch id="cfg-api" checked={cfgApi} onCheckedChange={setCfgApi} />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <Label htmlFor="cfg-active" className="text-sm font-normal">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-active" className="min-w-0 flex-1 text-sm font-normal">
                 Platform active
               </Label>
               <Switch id="cfg-active" checked={cfgActive} onCheckedChange={setCfgActive} />
@@ -546,14 +546,14 @@ function SocialPlatformsPage() {
                 </p>
               )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <Label htmlFor="app-oauth" className="text-sm font-normal">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="app-oauth" className="min-w-0 flex-1 text-sm font-normal">
                 OAuth available
               </Label>
               <Switch id="app-oauth" checked={appOAuth} onCheckedChange={setAppOAuth} />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <Label htmlFor="app-api" className="text-sm font-normal">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="app-api" className="min-w-0 flex-1 text-sm font-normal">
                 Metrics API available
               </Label>
               <Switch id="app-api" checked={appApi} onCheckedChange={setAppApi} />
@@ -663,8 +663,8 @@ function SocialPlatformsPage() {
                 </p>
               )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <div>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div className="min-w-0 flex-1">
                 <Label htmlFor="new-oauth" className="text-sm font-medium">
                   OAuth Integration
                 </Label>
@@ -678,8 +678,8 @@ function SocialPlatformsPage() {
                 onCheckedChange={setNewPlatformOAuth}
               />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <div>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div className="min-w-0 flex-1">
                 <Label htmlFor="new-api" className="text-sm font-medium">
                   Metrics API Sync
                 </Label>

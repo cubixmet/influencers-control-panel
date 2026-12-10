@@ -52,7 +52,7 @@ function Queue({
     return (
       <div className="panel divide-y divide-border/70">
         {Array.from({ length: 4 }, (_, i) => (
-          <div key={`vsk-${i}`} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+          <div key={`vsk-${i}`} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
             <Skeleton className="size-10 rounded-full" />
             <div className="flex-1 space-y-2">
               <Skeleton className="h-4 w-44" />
@@ -100,7 +100,7 @@ function Queue({
           );
 
         return (
-          <div key={v.id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
+          <div key={v.id} className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
             <UserAvatar name={v.user} size={38} />
             <div className="min-w-0 flex-1">
               {nameNode}
@@ -243,7 +243,7 @@ function VerificationPage() {
       )}
 
       <Tabs defaultValue="creator">
-        <TabsList className="flex w-full flex-wrap justify-start">
+        <TabsList className="flex h-auto min-h-9 w-full flex-wrap justify-start">
           <TabsTrigger value="creator">Creators ({pending("creator")})</TabsTrigger>
           <TabsTrigger value="social">Social accounts ({pending("social")})</TabsTrigger>
           <TabsTrigger value="business">Businesses ({pending("business")})</TabsTrigger>

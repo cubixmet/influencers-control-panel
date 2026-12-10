@@ -164,7 +164,7 @@ function RequirementDetail() {
             {requirement.business} · {requirement.category} · posted {requirement.created}
           </p>
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
           <Button
             variant="outline"
             className="h-10"

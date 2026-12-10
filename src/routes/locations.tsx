@@ -77,7 +77,7 @@ function Node({
         className="flex flex-wrap items-center gap-2 border-b border-border/70 py-2 pr-3 transition-colors hover:bg-muted/40"
         style={{ paddingLeft: 12 + Math.min(depth, 4) * 14 }}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-[180px] flex-1 items-center gap-2">
           {hasChildren ? (
             <button
               type="button"
@@ -463,7 +463,7 @@ function LocationsPage() {
                 placeholder="e.g. Downtown, Shoreditch, Marina"
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="lat">Latitude (-90 to 90)</Label>
                 <Input

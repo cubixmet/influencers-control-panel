@@ -178,7 +178,7 @@ function SupportPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard loading={loading} label="Open" value={String(open)} icon={LifeBuoy} />
         <StatCard loading={loading} label="In progress" value={String(progress)} icon={Timer} />
         <StatCard loading={loading} label="Urgent" value={String(urgent)} icon={AlertTriangle} />

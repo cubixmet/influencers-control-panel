@@ -239,7 +239,7 @@ export function DataTable<T>({
 
         <div className="hidden flex-wrap items-center gap-2 lg:flex">{filterControls(false)}</div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex flex-wrap items-center gap-2 lg:hidden">
           {filters.length > 0 && (
             <Sheet>
               <SheetTrigger asChild>

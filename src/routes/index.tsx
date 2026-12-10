@@ -308,7 +308,7 @@ function Dashboard() {
             <ChartSkeleton />
           ) : growthData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={growthData} margin={{ left: -18, right: 6, top: 6 }}>
+              <AreaChart data={growthData} margin={{ left: -8, right: 6, top: 6 }}>
                 <defs>
                   <linearGradient id="gInf" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.45} />
@@ -352,7 +352,7 @@ function Dashboard() {
             <ChartSkeleton />
           ) : activityData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={activityData} margin={{ left: -18, right: 6, top: 6 }}>
+              <BarChart data={activityData} margin={{ left: -8, right: 6, top: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axis} />
                 <YAxis tickLine={false} axisLine={false} tick={axis} />
@@ -375,7 +375,7 @@ function Dashboard() {
             <ChartSkeleton />
           ) : growthData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={growthData} margin={{ left: -18, right: 6, top: 6 }}>
+              <LineChart data={growthData} margin={{ left: -8, right: 6, top: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axis} />
                 <YAxis tickLine={false} axisLine={false} tick={axis} />
@@ -406,8 +406,8 @@ function Dashboard() {
                   data={categoryData}
                   dataKey="value"
                   nameKey="name"
-                  innerRadius={52}
-                  outerRadius={86}
+                  innerRadius={44}
+                  outerRadius={72}
                   paddingAngle={2}
                 >
                   {categoryData.map((_, i) => (
