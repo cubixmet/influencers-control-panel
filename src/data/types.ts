@@ -275,6 +275,7 @@ export interface NotificationItem {
   audience: string;
   schedule: string;
   status: "sent" | "scheduled" | "draft";
+  is_read?: boolean;
 }
 
 export interface AuditLog {

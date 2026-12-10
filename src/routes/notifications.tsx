@@ -131,6 +131,9 @@ function NotificationsPage() {
       setMessage("");
       setSchedule("");
       loadNotifications();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("admin:notifications-updated"));
+      }
     } catch (err: any) {
       const msg = err?.response?.data?.detail || err?.message || "Could not dispatch announcement";
       toast.error("Dispatch failed", { description: msg });

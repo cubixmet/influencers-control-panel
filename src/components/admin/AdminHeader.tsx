@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Bell,
@@ -40,12 +40,31 @@ const QUICK_ACTIONS = [
   { label: "View Reports", icon: TrendingUp, to: "/reports" },
 ] as const;
 
+export const ADMIN_NOTIFICATIONS_UPDATED_EVENT = "admin:notifications-updated";
+export const ADMIN_SESSION_UPDATED_EVENT = "admin:session-updated";
+
+function getSeenStorageKey(email?: string): string {
+  return `ic_admin_seen_notifs:${(email || "staff").toLowerCase()}`;
+}
+
+function readSeenIds(email?: string): Set<string> {
+  if (typeof window === "undefined") return new Set();
+  try {
+    const raw = localStorage.getItem(getSeenStorageKey(email));
+    const parsed = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 export function AdminHeader() {
   const navigate = useNavigate();
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
   const [session, setSessionState] = useState<StaffSession | null>(() => getSession());
+  const [seenVersion, setSeenVersion] = useState(0);
 
-  useEffect(() => {
+  const loadHeaderData = useCallback(() => {
     let active = true;
     authService
       .fetchCurrentUser()
@@ -60,13 +79,14 @@ export function AdminHeader() {
         const list = res?.results || (Array.isArray(res) ? res : []);
         setNotifs(
           list.map((n: any) => ({
-            id: n.id,
+            id: String(n.id),
             title: n.title,
             message: n.message,
             audience: n.audience || "All users",
             schedule: n.created_at ? new Date(n.created_at).toLocaleDateString() : "Recent",
             status: (n.status || "sent").toLowerCase() as NotificationItem["status"],
             kind: (n.kind || "system").toLowerCase() as NotificationItem["kind"],
+            is_read: Boolean(n.is_read),
           })),
         );
       })
@@ -76,11 +96,50 @@ export function AdminHeader() {
     };
   }, []);
 
+  useEffect(() => {
+    const cancelInitial = loadHeaderData();
+    const onRefresh = () => {
+      loadHeaderData();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        loadHeaderData();
+      }
+    };
+    window.addEventListener(ADMIN_NOTIFICATIONS_UPDATED_EVENT, onRefresh);
+    window.addEventListener(ADMIN_SESSION_UPDATED_EVENT, onRefresh);
+    window.addEventListener("focus", onRefresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelInitial();
+      window.removeEventListener(ADMIN_NOTIFICATIONS_UPDATED_EVENT, onRefresh);
+      window.removeEventListener(ADMIN_SESSION_UPDATED_EVENT, onRefresh);
+      window.removeEventListener("focus", onRefresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [loadHeaderData]);
+
   const displayName = session?.name || session?.email || "";
   const displayRole = session?.role || "";
   const displayEmail = session?.email || "";
 
-  const unread = notifs.filter((n) => n.status !== "draft").length;
+  const seenIds = useMemo(
+    () => readSeenIds(displayEmail),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [displayEmail, seenVersion],
+  );
+
+  const unread = notifs.filter(
+    (n) => n.status !== "draft" && !n.is_read && !seenIds.has(n.id),
+  ).length;
+
+  const markAllRead = () => {
+    if (typeof window === "undefined") return;
+    const next = new Set(seenIds);
+    notifs.forEach((n) => next.add(n.id));
+    localStorage.setItem(getSeenStorageKey(displayEmail), JSON.stringify(Array.from(next)));
+    setSeenVersion((v) => v + 1);
+  };
 
   return (
     <header className="sticky top-0 z-30 flex h-14 w-full min-w-0 items-center gap-1.5 sm:gap-2 border-b border-border bg-card/90 px-2 sm:px-4 backdrop-blur-sm">
@@ -128,24 +187,42 @@ export function AdminHeader() {
             </Button>
           </PopoverTrigger>
           <PopoverContent align="end" className="w-80 p-0">
-            <div className="border-b border-border px-3 py-2.5">
+            <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
               <p className="text-sm font-semibold">Notifications</p>
+              {unread > 0 && (
+                <button
+                  type="button"
+                  onClick={markAllRead}
+                  className="text-xs font-medium text-primary hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
             <div className="max-h-80 overflow-y-auto">
               {notifs.length === 0 ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
-                  No unread notifications
+                  No notifications yet
                 </div>
               ) : (
-                notifs.slice(0, 5).map((n) => (
-                  <div key={n.id} className="border-b border-border/70 px-3 py-2.5 last:border-0">
-                    <p className="text-sm font-medium">{n.title}</p>
-                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
-                    <p className="num mt-1 text-[11px] text-muted-foreground">
-                      {n.audience} · {n.schedule}
-                    </p>
-                  </div>
-                ))
+                notifs.slice(0, 5).map((n) => {
+                  const isUnread = n.status !== "draft" && !n.is_read && !seenIds.has(n.id);
+                  return (
+                    <div
+                      key={n.id}
+                      className="border-b border-border/70 px-3 py-2.5 last:border-0"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        {isUnread && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+                        <p className="text-sm font-medium">{n.title}</p>
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{n.message}</p>
+                      <p className="num mt-1 text-[11px] text-muted-foreground">
+                        {n.audience} · {n.schedule}
+                      </p>
+                    </div>
+                  );
+                })
               )}
             </div>
             <div className="p-2">
