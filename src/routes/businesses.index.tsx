@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
@@ -36,8 +36,11 @@ export const Route = createFileRoute("/businesses/")({
 function BusinessesPage() {
   const [rows, setRows] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadBusinesses = useCallback(() => {
+    setLoading(true);
+    setError(null);
     let active = true;
     adminApi
       .getBusinesses()
@@ -80,9 +83,10 @@ function BusinessesPage() {
         setRows(mapped);
       })
       .catch((err: any) => {
-        toast.error("Failed to load businesses", {
-          description: err?.response?.data?.detail || err?.message,
-        });
+        if (!active) return;
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load businesses";
+        setError(msg);
+        toast.error("Failed to load businesses", { description: msg });
         setRows([]);
       })
       .finally(() => {
@@ -92,6 +96,10 @@ function BusinessesPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return loadBusinesses();
+  }, [loadBusinesses]);
 
   const [moderating, setModerating] = useState<Business | null>(null);
   const [toggling, setToggling] = useState<{ b: Business; to: Business["status"] } | null>(null);
@@ -156,7 +164,7 @@ function BusinessesPage() {
       header: "Business",
       cell: (r) => (
         <Link to="/businesses/$id" params={{ id: r.id }} className="flex items-center gap-2.5">
-          <UserAvatar name={r.name} />
+          <UserAvatar src={r.logo} name={r.name} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium hover:underline">{r.name}</span>
             <span className="num block truncate text-xs text-muted-foreground">{r.id}</span>
@@ -269,66 +277,80 @@ function BusinessesPage() {
         }
       />
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={rows}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search business, contact or city…"
-          search={(r, t) =>
-            r.name.toLowerCase().includes(t) ||
-            r.contactName.toLowerCase().includes(t) ||
-            (r.location?.city || "").toLowerCase().includes(t)
-          }
-          mobileCard={(r) => (
-            <Link to="/businesses/$id" params={{ id: r.id }} className="block">
-              <div className="flex items-center gap-2.5">
-                <UserAvatar name={r.name} size={36} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{r.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {r.type} · {r.location?.city || "—"},{" "}
-                    {r.location?.countryCode || r.location?.country || "—"}
-                  </p>
-                </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadBusinesses}
+        getId={(r) => r.id}
+        searchPlaceholder="Search business, contact or city…"
+        search={(r, t) =>
+          r.name.toLowerCase().includes(t) ||
+          r.contactName.toLowerCase().includes(t) ||
+          (r.location?.city || "").toLowerCase().includes(t)
+        }
+        mobileCard={(r) => (
+          <Link to="/businesses/$id" params={{ id: r.id }} className="block">
+            <div className="flex items-center gap-2.5">
+              <UserAvatar src={r.logo} name={r.name} size={36} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {r.type} · {r.location?.city || "—"},{" "}
+                  {r.location?.countryCode || r.location?.country || "—"}
+                </p>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold">
-                  {r.subscription}
-                </span>
-                <span className="num ml-auto text-xs text-muted-foreground">
-                  {r.campaigns} campaigns
-                </span>
-              </div>
-            </Link>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                {
-                  label: "View",
-                  node: (
-                    <Link to="/businesses/$id" params={{ id: r.id }}>
-                      View
-                    </Link>
-                  ),
-                },
-                { label: "Moderate", onSelect: () => setModerating(r) },
-                { label: "View Campaigns", node: <Link to="/campaigns">View Campaigns</Link> },
-                { label: "Activate", onSelect: () => setToggling({ b: r, to: "active" }) },
-                {
-                  label: "Suspend",
-                  onSelect: () => setToggling({ b: r, to: "suspended" }),
-                  destructive: true,
-                  separatorBefore: true,
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold">
+                {r.subscription}
+              </span>
+              <span className="num ml-auto text-xs text-muted-foreground">
+                {r.campaigns} campaigns
+              </span>
+            </div>
+          </Link>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "View",
+                node: (
+                  <Link to="/businesses/$id" params={{ id: r.id }}>
+                    View
+                  </Link>
+                ),
+              },
+              { label: "Moderate", onSelect: () => setModerating(r) },
+              {
+                label: "View Campaigns",
+                node: (
+                  <Link to="/campaigns" search={{ business: r.name } as never}>
+                    View Campaigns
+                  </Link>
+                ),
+              },
+              ...(r.status !== "active"
+                ? [{ label: "Activate", onSelect: () => setToggling({ b: r, to: "active" }) }]
+                : []),
+              ...(r.status !== "suspended"
+                ? [
+                    {
+                      label: "Suspend",
+                      onSelect: () => setToggling({ b: r, to: "suspended" }),
+                      destructive: true,
+                      separatorBefore: true,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      />
 
       <FormDrawer
         open={Boolean(moderating)}
@@ -369,6 +391,7 @@ function BusinessesPage() {
             toast.error("Failed to update business", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />
@@ -387,12 +410,13 @@ function BusinessesPage() {
         }
         confirmLabel={toggling?.to === "suspended" ? "Suspend account" : "Activate account"}
         destructive={toggling?.to === "suspended"}
-        onConfirm={async () => {
+        onConfirm={async (reason) => {
           if (!toggling) return;
           const nextStatus = toggling.to === "suspended" ? "SUSPENDED" : "ACTIVE";
           try {
             await adminApi.moderateBusiness(toggling.b.id, {
               status: nextStatus,
+              reason,
             });
             setRows((rs) =>
               rs.map((b) => (b.id === toggling.b.id ? { ...b, status: toggling.to } : b)),
@@ -405,6 +429,7 @@ function BusinessesPage() {
             toast.error("Failed to update account status", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />

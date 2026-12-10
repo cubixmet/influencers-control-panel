@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   Bell,
@@ -63,8 +63,10 @@ export function AdminHeader() {
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
   const [session, setSessionState] = useState<StaffSession | null>(() => getSession());
   const [seenVersion, setSeenVersion] = useState(0);
+  const lastFetchRef = useRef(0);
 
   const loadHeaderData = useCallback(() => {
+    lastFetchRef.current = Date.now();
     let active = true;
     authService
       .fetchCurrentUser()
@@ -101,20 +103,24 @@ export function AdminHeader() {
     const onRefresh = () => {
       loadHeaderData();
     };
+    const onFocusRefresh = () => {
+      if (Date.now() - lastFetchRef.current < 5000) return;
+      loadHeaderData();
+    };
     const onVisibility = () => {
       if (document.visibilityState === "visible") {
-        loadHeaderData();
+        onFocusRefresh();
       }
     };
     window.addEventListener(ADMIN_NOTIFICATIONS_UPDATED_EVENT, onRefresh);
     window.addEventListener(ADMIN_SESSION_UPDATED_EVENT, onRefresh);
-    window.addEventListener("focus", onRefresh);
+    window.addEventListener("focus", onFocusRefresh);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       cancelInitial();
       window.removeEventListener(ADMIN_NOTIFICATIONS_UPDATED_EVENT, onRefresh);
       window.removeEventListener(ADMIN_SESSION_UPDATED_EVENT, onRefresh);
-      window.removeEventListener("focus", onRefresh);
+      window.removeEventListener("focus", onFocusRefresh);
       document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [loadHeaderData]);
@@ -235,7 +241,11 @@ export function AdminHeader() {
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button className="flex shrink-0 items-center gap-1.5 rounded-lg p-1 sm:px-1.5 sm:py-1 transition-colors hover:bg-muted">
+            <button
+              type="button"
+              aria-label="Account menu"
+              className="flex shrink-0 items-center gap-1.5 rounded-lg p-1 sm:px-1.5 sm:py-1 transition-colors hover:bg-muted"
+            >
               <UserAvatar name={displayName || "S"} size={28} />
               <span className="hidden text-left leading-tight lg:block">
                 <span className="block text-xs font-semibold">{displayName}</span>

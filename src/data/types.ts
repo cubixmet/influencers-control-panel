@@ -34,6 +34,8 @@ export interface PortfolioItem {
   type: "image" | "video";
   brand: string;
   date: string;
+  url?: string;
+  thumbnail?: string;
 }
 
 export interface CreatorService {

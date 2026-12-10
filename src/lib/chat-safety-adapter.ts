@@ -53,8 +53,15 @@ export const chatSafetyAdapter = {
     return rows.map(mapBackendAlert);
   },
 
-  async updateAlertStatus(id: string, status: SafetyAlertStatus): Promise<AdminSafetyAlert> {
-    const res = await adminApi.moderateSafetyAlert(id, { status });
+  async updateAlertStatus(
+    id: string,
+    status: SafetyAlertStatus,
+    resolution_note?: string,
+  ): Promise<AdminSafetyAlert> {
+    const res = await adminApi.moderateSafetyAlert(id, {
+      status,
+      ...(resolution_note ? { resolution_note } : {}),
+    });
     return mapBackendAlert(res);
   },
 };

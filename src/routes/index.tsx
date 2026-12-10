@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { AlertCircle } from "lucide-react";
 import {
   Area,
   AreaChart,
@@ -36,6 +37,7 @@ import { ChartCard } from "@/components/admin/ChartCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { compact, money } from "@/data/mock";
 import { adminApi } from "@/lib/admin-api";
 
@@ -81,18 +83,23 @@ const PIE_COLORS = [
 
 const axis = { stroke: "var(--muted-foreground)", fontSize: 11 };
 
-function ChartTooltip() {
+const chartTooltipProps = {
+  contentStyle: {
+    background: "var(--popover)",
+    border: "1px solid var(--border)",
+    borderRadius: 10,
+    fontSize: 12,
+    boxShadow: "var(--shadow-pop)",
+  },
+  labelStyle: { fontWeight: 600 },
+};
+
+function ChartSkeleton() {
   return (
-    <Tooltip
-      contentStyle={{
-        background: "var(--popover)",
-        border: "1px solid var(--border)",
-        borderRadius: 10,
-        fontSize: 12,
-        boxShadow: "var(--shadow-pop)",
-      }}
-      labelStyle={{ fontWeight: 600 }}
-    />
+    <div className="flex h-full flex-col justify-end gap-2 p-2">
+      <Skeleton className="h-3.5 w-28" />
+      <Skeleton className="h-44 w-full" />
+    </div>
   );
 }
 
@@ -115,65 +122,72 @@ function Dashboard() {
   const [recentCreators, setRecentCreators] = useState<any[]>([]);
   const [recentLogs, setRecentLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadDashboard = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [statsRes, campRes, infRes, logRes] = await Promise.allSettled([
+        adminApi.getDashboardStats(),
+        adminApi.getCampaigns({ page_size: 6 }),
+        adminApi.getInfluencers({ page_size: 6 }),
+        adminApi.getAuditLogs({ page_size: 5 }),
+      ]);
+
+      const failures = [statsRes, campRes, infRes, logRes].filter(
+        (r) => r.status === "rejected",
+      );
+      if (failures.length > 0) {
+        setError(
+          failures.length === 4
+            ? "Failed to load dashboard data. Please try again."
+            : "Some dashboard sections failed to load.",
+        );
+      }
+
+      if (statsRes.status === "fulfilled" && statsRes.value) {
+        const s = statsRes.value;
+        setStats({
+          totalInfluencers: s.totalInfluencers || 0,
+          activeInfluencers: s.activeInfluencers || 0,
+          totalBusinesses: s.totalBusinesses || 0,
+          activeBusinesses: s.activeBusinesses || 0,
+          activeCampaigns: s.activeCampaigns || 0,
+          totalWebsites: s.totalWebsites || 0,
+          monthlyRevenue: s.monthlyRevenue || 0,
+          pendingRequests: s.pendingRequests || 0,
+        });
+        if (Array.isArray(s.userGrowth)) setGrowthData(s.userGrowth);
+        if (Array.isArray(s.campaignActivity)) setActivityData(s.campaignActivity);
+        if (Array.isArray(s.categoryDistribution)) setCategoryData(s.categoryDistribution);
+      }
+
+      if (campRes.status === "fulfilled" && campRes.value) {
+        const list = campRes.value.results || (Array.isArray(campRes.value) ? campRes.value : []);
+        setRecentCampaigns(list.slice(0, 6));
+      }
+
+      if (infRes.status === "fulfilled" && infRes.value) {
+        const list = infRes.value.results || (Array.isArray(infRes.value) ? infRes.value : []);
+        setRecentCreators(list.slice(0, 6));
+      }
+
+      if (logRes.status === "fulfilled" && logRes.value) {
+        const list = logRes.value.results || (Array.isArray(logRes.value) ? logRes.value : []);
+        setRecentLogs(list.slice(0, 5));
+      }
+    } catch (err) {
+      console.warn("Failed to load dashboard metrics:", err);
+      setError("Failed to load dashboard metrics.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
-    let active = true;
-
-    async function loadDashboard() {
-      try {
-        const [statsRes, campRes, infRes, logRes] = await Promise.allSettled([
-          adminApi.getDashboardStats(),
-          adminApi.getCampaigns({ page_size: 6 }),
-          adminApi.getInfluencers({ page_size: 6 }),
-          adminApi.getAuditLogs({ page_size: 5 }),
-        ]);
-
-        if (!active) return;
-
-        if (statsRes.status === "fulfilled" && statsRes.value) {
-          const s = statsRes.value;
-          setStats({
-            totalInfluencers: s.totalInfluencers || 0,
-            activeInfluencers: s.activeInfluencers || 0,
-            totalBusinesses: s.totalBusinesses || 0,
-            activeBusinesses: s.activeBusinesses || 0,
-            activeCampaigns: s.activeCampaigns || 0,
-            totalWebsites: s.totalWebsites || 0,
-            monthlyRevenue: s.monthlyRevenue || 0,
-            pendingRequests: s.pendingRequests || 0,
-          });
-          if (Array.isArray(s.userGrowth)) setGrowthData(s.userGrowth);
-          if (Array.isArray(s.campaignActivity)) setActivityData(s.campaignActivity);
-          if (Array.isArray(s.categoryDistribution)) setCategoryData(s.categoryDistribution);
-        }
-
-        if (campRes.status === "fulfilled" && campRes.value) {
-          const list = campRes.value.results || (Array.isArray(campRes.value) ? campRes.value : []);
-          setRecentCampaigns(list.slice(0, 6));
-        }
-
-        if (infRes.status === "fulfilled" && infRes.value) {
-          const list = infRes.value.results || (Array.isArray(infRes.value) ? infRes.value : []);
-          setRecentCreators(list.slice(0, 6));
-        }
-
-        if (logRes.status === "fulfilled" && logRes.value) {
-          const list = logRes.value.results || (Array.isArray(logRes.value) ? logRes.value : []);
-          setRecentLogs(list.slice(0, 5));
-        }
-      } catch (err) {
-        console.warn("Failed to load dashboard metrics:", err);
-      } finally {
-        if (active) setLoading(false);
-      }
-    }
-
     void loadDashboard();
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  }, [loadDashboard]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -189,51 +203,74 @@ function Dashboard() {
         }
       />
 
+      {error && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadDashboard()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Primary KPI Top Metric Cards */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          loading={loading}
           label="Total Influencers"
           value={compact(stats.totalInfluencers)}
           icon={Users}
           hint="registered creators"
         />
         <StatCard
+          loading={loading}
           label="Active Influencers"
           value={compact(stats.activeInfluencers)}
           icon={BadgeCheck}
           hint="active profile state"
         />
         <StatCard
+          loading={loading}
           label="Total Businesses"
           value={compact(stats.totalBusinesses)}
           icon={Building2}
           hint="brand partners"
         />
         <StatCard
+          loading={loading}
           label="Active Businesses"
           value={compact(stats.activeBusinesses)}
           icon={Building2}
           hint="verified brands"
         />
         <StatCard
+          loading={loading}
           label="Active Campaigns"
           value={String(stats.activeCampaigns)}
           icon={Megaphone}
           hint="marketplace briefs"
         />
         <StatCard
+          loading={loading}
           label="Total Websites"
           value={compact(stats.totalWebsites)}
           icon={Globe}
           hint="hosted creator sites"
         />
         <StatCard
+          loading={loading}
           label="Monthly Revenue"
           value={money(stats.monthlyRevenue)}
           icon={Wallet}
           hint="MRR ledger"
         />
         <StatCard
+          loading={loading}
           label="Pending Requests"
           value={String(stats.pendingRequests)}
           icon={BadgeCheck}
@@ -267,7 +304,9 @@ function Dashboard() {
       {/* Charts section */}
       <div className="grid gap-3 lg:grid-cols-2">
         <ChartCard title="User growth" subtitle="Influencer and business registrations over time">
-          {growthData.length > 0 ? (
+          {loading ? (
+            <ChartSkeleton />
+          ) : growthData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={growthData} margin={{ left: -18, right: 6, top: 6 }}>
                 <defs>
@@ -283,7 +322,7 @@ function Dashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axis} />
                 <YAxis tickLine={false} axisLine={false} tick={axis} />
-                {ChartTooltip()}
+                <Tooltip {...chartTooltipProps} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Area
                   type="monotone"
@@ -309,13 +348,15 @@ function Dashboard() {
         </ChartCard>
 
         <ChartCard title="Campaign activity" subtitle="Created, active and completed campaigns">
-          {activityData.length > 0 ? (
+          {loading ? (
+            <ChartSkeleton />
+          ) : activityData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={activityData} margin={{ left: -18, right: 6, top: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axis} />
                 <YAxis tickLine={false} axisLine={false} tick={axis} />
-                {ChartTooltip()}
+                <Tooltip {...chartTooltipProps} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
                 <Bar dataKey="created" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
                 <Bar dataKey="active" fill="var(--chart-2)" radius={[3, 3, 0, 0]} />
@@ -330,13 +371,15 @@ function Dashboard() {
         </ChartCard>
 
         <ChartCard title="Creator growth" subtitle="New influencers per month">
-          {growthData.length > 0 ? (
+          {loading ? (
+            <ChartSkeleton />
+          ) : growthData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={growthData} margin={{ left: -18, right: 6, top: 6 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tickLine={false} axisLine={false} tick={axis} />
                 <YAxis tickLine={false} axisLine={false} tick={axis} />
-                {ChartTooltip()}
+                <Tooltip {...chartTooltipProps} />
                 <Line
                   type="monotone"
                   dataKey="influencers"
@@ -354,7 +397,9 @@ function Dashboard() {
         </ChartCard>
 
         <ChartCard title="Creator categories" subtitle="Distribution of creators by category">
-          {categoryData.length > 0 ? (
+          {loading ? (
+            <ChartSkeleton />
+          ) : categoryData.length > 0 ? (
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
@@ -369,7 +414,7 @@ function Dashboard() {
                     <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
                   ))}
                 </Pie>
-                {ChartTooltip()}
+                <Tooltip {...chartTooltipProps} />
                 <Legend wrapperStyle={{ fontSize: 11 }} />
               </PieChart>
             </ResponsiveContainer>
@@ -391,10 +436,27 @@ function Dashboard() {
               <Link to="/campaigns">View all</Link>
             </Button>
           </div>
-          {recentCampaigns.length > 0 ? (
+          {loading ? (
+            <div className="divide-y divide-border/70">
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={`csk-${i}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-64" />
+                  </div>
+                  <Skeleton className="h-5 w-16" />
+                </div>
+              ))}
+            </div>
+          ) : recentCampaigns.length > 0 ? (
             <div className="divide-y divide-border/70">
               {recentCampaigns.map((c) => (
-                <div key={c.id} className="flex items-center gap-3 px-4 py-2.5">
+                <Link
+                  key={c.id}
+                  to="/campaigns/$id"
+                  params={{ id: String(c.id) }}
+                  className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50"
+                >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{c.title || c.name}</p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -410,7 +472,7 @@ function Dashboard() {
                         : "—"}
                   </span>
                   <StatusBadge value={(c.status || "draft").toLowerCase()} />
-                </div>
+                </Link>
               ))}
             </div>
           ) : (
@@ -432,7 +494,19 @@ function Dashboard() {
                 <Link to="/influencers">All</Link>
               </Button>
             </div>
-            {recentCreators.length > 0 ? (
+            {loading ? (
+              <div className="divide-y divide-border/70">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <div key={`isk-${i}`} className="flex items-center gap-2.5 px-4 py-2.5">
+                    <Skeleton className="size-8 rounded-full" />
+                    <div className="flex-1 space-y-1.5">
+                      <Skeleton className="h-3.5 w-32" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : recentCreators.length > 0 ? (
               <div className="divide-y divide-border/70">
                 {recentCreators.map((i) => (
                   <Link
@@ -443,14 +517,15 @@ function Dashboard() {
                   >
                     <UserAvatar
                       src={i.avatar || i.photo_url}
-                      name={i.name || i.display_name}
+                      name={i.name || i.display_name || "Creator"}
                       size={30}
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{i.name || i.display_name}</p>
                       <p className="truncate text-xs text-muted-foreground">
-                        {i.location?.city || i.city || "Online"},{" "}
-                        {i.location?.country || i.country || ""}
+                        {[i.location?.city || i.city || "Online", i.location?.country || i.country]
+                          .filter(Boolean)
+                          .join(", ")}
                       </p>
                     </div>
                     <span className="num text-xs text-muted-foreground">
@@ -474,7 +549,16 @@ function Dashboard() {
                 <Link to="/audit-logs">Logs</Link>
               </Button>
             </div>
-            {recentLogs.length > 0 ? (
+            {loading ? (
+              <div className="divide-y divide-border/70">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <div key={`lsk-${i}`} className="space-y-1.5 px-4 py-2.5">
+                    <Skeleton className="h-3.5 w-40" />
+                    <Skeleton className="h-3 w-52" />
+                  </div>
+                ))}
+              </div>
+            ) : recentLogs.length > 0 ? (
               <div className="divide-y divide-border/70">
                 {recentLogs.map((l) => (
                   <div key={l.id} className="px-4 py-2">

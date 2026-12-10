@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createFileRoute, Link, notFound } from "@tanstack/react-router";
 import { ArrowLeft, ExternalLink, Lock, Paperclip, Send, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { saved } from "@/components/admin/Dialogs";
+import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -88,10 +89,14 @@ export const Route = createFileRoute("/support/$id")({
           }));
         return { ticket, initialMessages: messages, initialNotes: notes };
       }
-    } catch (err) {
+      throw notFound();
+    } catch (err: any) {
       console.error("Failed to load live support ticket:", err);
+      if (err?.response?.status === 404 || err?.isNotFound) {
+        throw notFound();
+      }
+      throw err;
     }
-    throw notFound();
   },
   head: ({ loaderData }) => {
     if (!loaderData)
@@ -113,7 +118,12 @@ export const Route = createFileRoute("/support/$id")({
     };
   },
   notFoundComponent: () => (
-    <div className="panel p-8 text-center text-sm font-semibold">Ticket not found</div>
+    <div className="panel flex flex-col items-center gap-3 p-8 text-center">
+      <p className="text-sm font-semibold">Ticket not found</p>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/support">Back to support tickets</Link>
+      </Button>
+    </div>
   ),
   component: TicketConsole,
 });
@@ -135,6 +145,29 @@ function TicketConsole() {
   const [note, setNote] = useState("");
   const [sending, setSending] = useState(false);
   const [addingNote, setAddingNote] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const prevMsgCountRef = useRef(initialMessages.length);
+
+  useEffect(() => {
+    if (messages.length > prevMsgCountRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+    prevMsgCountRef.current = messages.length;
+  }, [messages.length]);
+
+  const attachmentUrlError = (() => {
+    const raw = attachmentUrl.trim();
+    if (!showAttach || !raw) return null;
+    try {
+      const u = new URL(raw);
+      return u.protocol === "http:" || u.protocol === "https:"
+        ? null
+        : "Attachment URL must start with http:// or https://";
+    } catch {
+      return "Enter a valid URL (e.g. https://...)";
+    }
+  })();
 
   useEffect(() => {
     let active = true;
@@ -171,7 +204,7 @@ function TicketConsole() {
   }, [ticket.assignee, ticket.assigneeEmail]);
 
   const send = async () => {
-    if (!reply.trim() || sending) return;
+    if (!reply.trim() || sending || attachmentUrlError) return;
     setSending(true);
     try {
       const created = await adminApi.sendSupportTicketMessage(ticket.id, {
@@ -203,6 +236,23 @@ function TicketConsole() {
     }
   };
 
+  const applyStatusChange = async (newStatus: Ticket["status"]) => {
+    const prevStatus = status;
+    setStatus(newStatus);
+    try {
+      await adminApi.updateSupportTicket(ticket.id, {
+        status: newStatus.toUpperCase().replace(" ", "_"),
+      });
+      saved("Status updated", newStatus);
+    } catch (err: any) {
+      setStatus(prevStatus);
+      toast.error("Failed to update ticket status", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+      throw err;
+    }
+  };
+
   return (
     <div className="flex flex-col gap-4">
       <Link
@@ -230,24 +280,16 @@ function TicketConsole() {
         </div>
         <Select
           value={status}
-          onValueChange={async (v) => {
+          onValueChange={(v) => {
             const newStatus = v as Ticket["status"];
-            const prevStatus = status;
-            setStatus(newStatus);
-            try {
-              await adminApi.updateSupportTicket(ticket.id, {
-                status: newStatus.toUpperCase().replace(" ", "_"),
-              });
-              saved("Status updated", v);
-            } catch (err: any) {
-              setStatus(prevStatus);
-              toast.error("Failed to update ticket status", {
-                description: err?.response?.data?.detail || err?.message,
-              });
+            if (newStatus === "closed" && status !== "closed") {
+              setConfirmClose(true);
+              return;
             }
+            void applyStatusChange(newStatus);
           }}
         >
-          <SelectTrigger className="h-10 w-full capitalize lg:w-40">
+          <SelectTrigger aria-label="Ticket status" className="h-10 w-full capitalize lg:w-40">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -294,7 +336,7 @@ function TicketConsole() {
                       <a
                         href={m.attachmentUrl}
                         target="_blank"
-                        rel="noreferrer"
+                        rel="noopener noreferrer"
                         className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-md border border-border bg-card px-2 text-xs text-primary hover:underline"
                       >
                         <Paperclip className="size-3.5" /> Attachment{" "}
@@ -305,36 +347,53 @@ function TicketConsole() {
                 </div>
               ))
             )}
+            <div ref={messagesEndRef} />
           </div>
           <div className="mt-auto border-t border-border p-3">
             <Textarea
               rows={3}
+              aria-label="Reply message"
               value={reply}
               onChange={(e) => setReply(e.target.value)}
-              placeholder={`Reply to ${ticket.user}…`}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void send();
+                }
+              }}
+              placeholder={`Reply to ${ticket.user}… (Ctrl/Cmd + Enter to send)`}
             />
             {showAttach && (
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="url"
-                  value={attachmentUrl}
-                  onChange={(e) => setAttachmentUrl(e.target.value)}
-                  placeholder="https://... (attachment link)"
-                  className="h-9 text-xs"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="size-9 shrink-0"
-                  onClick={() => {
-                    setShowAttach(false);
-                    setAttachmentUrl("");
-                  }}
-                  aria-label="Remove attachment"
-                >
-                  <X className="size-4" />
-                </Button>
+              <div className="mt-2 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="url"
+                    aria-label="Attachment URL"
+                    aria-invalid={Boolean(attachmentUrlError)}
+                    value={attachmentUrl}
+                    onChange={(e) => setAttachmentUrl(e.target.value)}
+                    placeholder="https://... (attachment link)"
+                    className="h-9 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-9 shrink-0"
+                    onClick={() => {
+                      setShowAttach(false);
+                      setAttachmentUrl("");
+                    }}
+                    aria-label="Remove attachment"
+                  >
+                    <X className="size-4" />
+                  </Button>
+                </div>
+                {attachmentUrlError && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {attachmentUrlError}
+                  </p>
+                )}
               </div>
             )}
             <div className="mt-2 flex justify-between gap-2">
@@ -348,10 +407,10 @@ function TicketConsole() {
               </Button>
               <Button
                 className="h-10"
-                disabled={sending || !reply.trim()}
+                disabled={sending || !reply.trim() || Boolean(attachmentUrlError)}
                 onClick={() => void send()}
               >
-                <Send className="size-4" /> {sending ? "Sending..." : "Send reply"}
+                <Send className="size-4" /> {sending ? "Sending…" : "Send reply"}
               </Button>
             </div>
           </div>
@@ -375,7 +434,9 @@ function TicketConsole() {
                 </div>
               ))}
               <div className="grid gap-1.5">
-                <span className="text-xs text-muted-foreground">Priority</span>
+                <Label htmlFor="ticket-priority" className="text-xs text-muted-foreground">
+                  Priority
+                </Label>
                 <Select
                   value={priority}
                   onValueChange={async (v) => {
@@ -395,7 +456,7 @@ function TicketConsole() {
                     }
                   }}
                 >
-                  <SelectTrigger className="h-10 capitalize">
+                  <SelectTrigger id="ticket-priority" className="h-10 capitalize">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -408,7 +469,9 @@ function TicketConsole() {
                 </Select>
               </div>
               <div className="grid gap-1.5">
-                <span className="text-xs text-muted-foreground">Assigned staff</span>
+                <Label htmlFor="ticket-assignee" className="text-xs text-muted-foreground">
+                  Assigned staff
+                </Label>
                 <Select
                   value={assigneeId}
                   onValueChange={async (v) => {
@@ -428,7 +491,7 @@ function TicketConsole() {
                     }
                   }}
                 >
-                  <SelectTrigger className="h-10">
+                  <SelectTrigger id="ticket-assignee" className="h-10">
                     <SelectValue placeholder={ticket.assignee || "Unassigned"} />
                   </SelectTrigger>
                   <SelectContent>
@@ -446,20 +509,27 @@ function TicketConsole() {
               <p className="flex items-center gap-1 text-xs text-muted-foreground">
                 <Lock className="size-3" /> Only staff can see these notes.
               </p>
-              {notes.map((n, i) => (
-                <div
-                  key={i}
-                  className="rounded-md border border-warning/35 bg-warning/10 p-2.5 text-sm"
-                >
-                  <p className="text-xs font-semibold">
-                    {n.author}{" "}
-                    <span className="num font-normal text-muted-foreground">· {n.time}</span>
-                  </p>
-                  <p className="mt-0.5">{n.body}</p>
-                </div>
-              ))}
+              {notes.length === 0 ? (
+                <p className="rounded-md border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
+                  No internal notes yet.
+                </p>
+              ) : (
+                notes.map((n, i) => (
+                  <div
+                    key={i}
+                    className="rounded-md border border-warning/35 bg-warning/10 p-2.5 text-sm"
+                  >
+                    <p className="text-xs font-semibold">
+                      {n.author}{" "}
+                      <span className="num font-normal text-muted-foreground">· {n.time}</span>
+                    </p>
+                    <p className="mt-0.5">{n.body}</p>
+                  </div>
+                ))
+              )}
               <Textarea
                 rows={2}
+                aria-label="Internal note"
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="Add a private note…"
@@ -495,12 +565,22 @@ function TicketConsole() {
                   }
                 }}
               >
-                {addingNote ? "Adding..." : "Add note"}
+                {addingNote ? "Adding…" : "Add note"}
               </Button>
             </TabsContent>
           </Tabs>
         </aside>
       </div>
+
+      <ConfirmDialog
+        open={confirmClose}
+        onOpenChange={setConfirmClose}
+        title={`Close ticket ${ticket.id}?`}
+        description="Closing archives this support thread and marks it complete."
+        confirmLabel="Close ticket"
+        destructive
+        onConfirm={() => applyStatusChange("closed")}
+      />
     </div>
   );
 }

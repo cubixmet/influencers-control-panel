@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Copy, FileVideo, HardDrive, Image as ImageIcon, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -48,44 +48,48 @@ const resolveAssetUrl = (m: MediaItem) => {
   return cdnBase ? `${cdnBase}/media/${m.id.toLowerCase()}/${m.name}` : "";
 };
 
-function MediaPage() {
-  const [rows, setRows] = useState<MediaItem[]>([]);
-  const [preview, setPreview] = useState<MediaItem | null>(null);
-  const [deleting, setDeleting] = useState<MediaItem | null>(null);
+type MediaRow = MediaItem & { uploadedAt: string };
 
-  useEffect(() => {
-    let mounted = true;
-    const loadMediaAssets = async () => {
-      try {
-        const data = await adminApi.getMediaAssets();
-        const results = Array.isArray(data) ? data : data?.results || [];
-        if (mounted) {
-          const mapped: MediaItem[] = results.map((m: any) => ({
-            id: String(m.id),
-            name: m.file_name || "untitled",
-            type: (m.file_type || "image").toLowerCase() as MediaItem["type"],
-            creator: m.uploader_name || m.uploader_email || "Creator",
-            size: m.size_kb || Math.round((m.file_size_bytes || 0) / 1024) || 0,
-            uploaded: m.created_at ? new Date(m.created_at).toISOString().split("T")[0] : "—",
-            cdnUrl: m.cdn_url || "",
-          }));
-          setRows(mapped);
-        }
-      } catch (err: any) {
-        if (mounted) {
-          toast.error("Failed to load media assets", {
-            description: err?.response?.data?.detail || err?.message,
-          });
-        }
-      }
-    };
-    void loadMediaAssets();
-    return () => {
-      mounted = false;
-    };
+const STORAGE_QUOTA_MB = 5120; // 5 GB plan
+
+function MediaPage() {
+  const [rows, setRows] = useState<MediaRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<MediaRow | null>(null);
+  const [deleting, setDeleting] = useState<MediaRow | null>(null);
+
+  const loadMediaAssets = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await adminApi.getMediaAssets();
+      const results = Array.isArray(data) ? data : data?.results || [];
+      const mapped: MediaRow[] = results.map((m: any) => ({
+        id: String(m.id),
+        name: m.file_name || "untitled",
+        type: (m.file_type || "image").toLowerCase() as MediaItem["type"],
+        creator: m.uploader_name || m.uploader_email || "Creator",
+        size: m.size_kb || Math.round((m.file_size_bytes || 0) / 1024) || 0,
+        uploaded: m.created_at ? new Date(m.created_at).toLocaleDateString() : "—",
+        uploadedAt: m.created_at || "",
+        cdnUrl: m.cdn_url || "",
+      }));
+      setRows(mapped);
+    } catch (err: any) {
+      const msg = err?.response?.data?.detail || err?.message || "Failed to load media assets";
+      setError(msg);
+      toast.error("Failed to load media assets", { description: msg });
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const copy = async (m: MediaItem) => {
+  useEffect(() => {
+    void loadMediaAssets();
+  }, [loadMediaAssets]);
+
+  const copy = async (m: MediaRow) => {
     const url = resolveAssetUrl(m);
     if (!url) {
       toast.error("No CDN URL available for this asset");
@@ -101,9 +105,9 @@ function MediaPage() {
   const totalKb = rows.reduce((a, m) => a + m.size, 0);
   const images = rows.filter((m) => m.type === "image").length;
   const videos = rows.filter((m) => m.type === "video").length;
-  const quotaPct = Math.min(100, Math.round((totalKb / 1024 / 5120) * 100));
+  const quotaPct = Math.min(100, Math.round((totalKb / 1024 / STORAGE_QUOTA_MB) * 100));
 
-  const columns: Column<MediaItem>[] = [
+  const columns: Column<MediaRow>[] = [
     {
       key: "file",
       header: "File",
@@ -142,7 +146,7 @@ function MediaPage() {
     },
   ];
 
-  const filters: FilterDef<MediaItem>[] = [
+  const filters: FilterDef<MediaRow>[] = [
     {
       key: "type",
       label: "File type",
@@ -160,7 +164,9 @@ function MediaPage() {
       label: "Upload date",
       options: ["Last 30 days", "Last 90 days", "Older"],
       match: (r, v) => {
-        const days = (Date.now() - new Date(r.uploaded).getTime()) / 86400000;
+        const ts = new Date(r.uploadedAt || r.uploaded).getTime();
+        if (Number.isNaN(ts)) return false;
+        const days = (Date.now() - ts) / 86400000;
         return v === "Last 30 days" ? days <= 30 : v === "Last 90 days" ? days <= 90 : days > 90;
       },
     },
@@ -174,59 +180,61 @@ function MediaPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Files" value={String(rows.length)} icon={ImageIcon} />
-        <StatCard label="Images" value={String(images)} icon={ImageIcon} />
-        <StatCard label="Videos" value={String(videos)} icon={FileVideo} />
+        <StatCard loading={loading} label="Files" value={String(rows.length)} icon={ImageIcon} />
+        <StatCard loading={loading} label="Images" value={String(images)} icon={ImageIcon} />
+        <StatCard loading={loading} label="Videos" value={String(videos)} icon={FileVideo} />
         <StatCard
+          loading={loading}
           label="Storage used"
           value={`${(totalKb / 1024 / 1024).toFixed(2)} GB`}
           icon={HardDrive}
-          hint="of 5 TB plan"
+          hint="of 5 GB plan"
         />
       </div>
 
       <div className="panel p-4">
         <div className="mb-2 flex items-center justify-between text-xs">
           <span className="font-medium">Storage usage</span>
-          <span className="num text-muted-foreground">{quotaPct}% of allocated quota</span>
+          <span className="num text-muted-foreground">{quotaPct}% of 5 GB allocated quota</span>
         </div>
         <Progress value={quotaPct} />
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={rows}
-          onRowClick={setPreview}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search file or creator…"
-          search={(r, t) => r.name.toLowerCase().includes(t) || r.creator.toLowerCase().includes(t)}
-          mobileCard={(r) => (
-            <>
-              <p className="num truncate text-sm font-semibold">{r.name}</p>
-              <p className="truncate text-xs text-muted-foreground">{r.creator}</p>
-              <p className="num mt-1 text-xs text-muted-foreground">
-                {r.type} · {mb(r.size)} · {r.uploaded}
-              </p>
-            </>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                { label: "Preview", onSelect: () => setPreview(r) },
-                { label: "Copy CDN URL", onSelect: () => void copy(r) },
-                {
-                  label: "Delete",
-                  onSelect: () => setDeleting(r),
-                  destructive: true,
-                  separatorBefore: true,
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+      <DataTable
+        rows={rows}
+        loading={loading}
+        error={error}
+        onRetry={() => void loadMediaAssets()}
+        onRowClick={setPreview}
+        columns={columns}
+        filters={filters}
+        getId={(r) => r.id}
+        searchPlaceholder="Search file or creator…"
+        search={(r, t) => r.name.toLowerCase().includes(t) || r.creator.toLowerCase().includes(t)}
+        mobileCard={(r) => (
+          <>
+            <p className="num truncate text-sm font-semibold">{r.name}</p>
+            <p className="truncate text-xs text-muted-foreground">{r.creator}</p>
+            <p className="num mt-1 text-xs text-muted-foreground">
+              {r.type} · {mb(r.size)} · {r.uploaded}
+            </p>
+          </>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              { label: "Preview", onSelect: () => setPreview(r) },
+              { label: "Copy CDN URL", onSelect: () => void copy(r) },
+              {
+                label: "Delete",
+                onSelect: () => setDeleting(r),
+                destructive: true,
+                separatorBefore: true,
+              },
+            ]}
+          />
+        )}
+      />
 
       <Dialog open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)}>
         <DialogContent className="sm:max-w-2xl">
@@ -237,7 +245,13 @@ function MediaPage() {
           {preview && (
             <>
               <div className="grid aspect-video place-items-center overflow-hidden rounded-lg border border-border bg-muted text-muted-foreground">
-                {resolveAssetUrl(preview) && preview.type !== "video" ? (
+                {resolveAssetUrl(preview) && preview.type === "video" ? (
+                  <video
+                    src={resolveAssetUrl(preview)}
+                    controls
+                    className="h-full w-full bg-black object-contain"
+                  />
+                ) : resolveAssetUrl(preview) ? (
                   <img
                     src={resolveAssetUrl(preview)}
                     alt={preview.name}
@@ -300,6 +314,7 @@ function MediaPage() {
             toast.error("Failed to delete file", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />

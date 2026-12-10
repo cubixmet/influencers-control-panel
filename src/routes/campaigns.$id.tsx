@@ -5,7 +5,7 @@ import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { saved } from "@/components/admin/Dialogs";
+import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -90,10 +90,14 @@ export const Route = createFileRoute("/campaigns/$id")({
         };
         return { campaign: mapped };
       }
-    } catch (err) {
+      throw notFound();
+    } catch (err: any) {
       console.error("Failed to load live campaign:", err);
+      if (err?.response?.status === 404 || err?.isNotFound) {
+        throw notFound();
+      }
+      throw err;
     }
-    throw notFound();
   },
   head: ({ loaderData }) => {
     if (!loaderData)
@@ -132,7 +136,29 @@ function CampaignNotFound() {
 function CampaignDetail() {
   const { campaign } = Route.useLoaderData();
   const [status, setStatus] = useState<Campaign["status"]>(campaign.status);
+  const [savingStatus, setSavingStatus] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const bids = campaign.bids;
+
+  const applyStatusChange = async (nextStatus: Campaign["status"]) => {
+    const prevStatus = status;
+    setStatus(nextStatus);
+    setSavingStatus(true);
+    try {
+      await adminApi.moderateCampaign(campaign.id, {
+        status: nextStatus.toUpperCase().replace(/ /g, "_"),
+      });
+      saved("Campaign status changed", nextStatus);
+    } catch (err: any) {
+      setStatus(prevStatus);
+      toast.error("Failed to update campaign status", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+      throw err;
+    } finally {
+      setSavingStatus(false);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -148,13 +174,17 @@ function CampaignDetail() {
           <p className="num text-xs text-muted-foreground">{campaign.id}</p>
           <h1 className="text-xl font-bold tracking-tight">{campaign.title}</h1>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-            <Link
-              to="/businesses/$id"
-              params={{ id: campaign.businessId }}
-              className="font-medium text-primary hover:underline"
-            >
-              {campaign.business}
-            </Link>
+            {campaign.businessId ? (
+              <Link
+                to="/businesses/$id"
+                params={{ id: campaign.businessId }}
+                className="font-medium text-primary hover:underline"
+              >
+                {campaign.business}
+              </Link>
+            ) : (
+              <span className="font-medium text-foreground">{campaign.business}</span>
+            )}
             <span className="rounded-full border border-border bg-muted px-2 py-0.5 font-semibold">
               {campaign.category}
             </span>
@@ -168,24 +198,17 @@ function CampaignDetail() {
           <span className="text-xs text-muted-foreground">Status</span>
           <Select
             value={status}
-            onValueChange={async (v) => {
-              const prevStatus = status;
+            disabled={savingStatus}
+            onValueChange={(v) => {
               const nextStatus = v as Campaign["status"];
-              setStatus(nextStatus);
-              try {
-                await adminApi.moderateCampaign(campaign.id, {
-                  status: nextStatus.toUpperCase().replace(/ /g, "_"),
-                });
-                saved("Campaign status changed", v);
-              } catch (err: any) {
-                setStatus(prevStatus);
-                toast.error("Failed to update campaign status", {
-                  description: err?.response?.data?.detail || err?.message,
-                });
+              if (nextStatus === "cancelled" && status !== "cancelled") {
+                setConfirmCancel(true);
+                return;
               }
+              void applyStatusChange(nextStatus);
             }}
           >
-            <SelectTrigger className="h-10 w-48 capitalize">
+            <SelectTrigger aria-label="Campaign status" className="h-10 w-48 capitalize">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -272,14 +295,21 @@ function CampaignDetail() {
                         className="group border-b border-border/70 last:border-0 hover:bg-muted/40"
                       >
                         <td className="px-3 py-2.5">
-                          <Link
-                            to="/influencers/$id"
-                            params={{ id: b.influencerId }}
-                            className="flex items-center gap-2"
-                          >
-                            <UserAvatar src={b.avatar} name={b.name} size={30} />
-                            <span className="truncate font-medium hover:underline">{b.name}</span>
-                          </Link>
+                          {b.influencerId ? (
+                            <Link
+                              to="/influencers/$id"
+                              params={{ id: b.influencerId }}
+                              className="flex items-center gap-2"
+                            >
+                              <UserAvatar src={b.avatar} name={b.name} size={30} />
+                              <span className="truncate font-medium hover:underline">{b.name}</span>
+                            </Link>
+                          ) : (
+                            <div className="flex items-center gap-2">
+                              <UserAvatar src={b.avatar} name={b.name} size={30} />
+                              <span className="truncate font-medium">{b.name}</span>
+                            </div>
+                          )}
                         </td>
                         <td className="num px-3 py-2.5 font-semibold">
                           {money(b.fee, b.currency)}
@@ -304,13 +334,17 @@ function CampaignDetail() {
                     <div className="flex items-center gap-2.5">
                       <UserAvatar src={b.avatar} name={b.name} size={36} />
                       <div className="min-w-0 flex-1">
-                        <Link
-                          to="/influencers/$id"
-                          params={{ id: b.influencerId }}
-                          className="truncate text-sm font-semibold hover:underline"
-                        >
-                          {b.name}
-                        </Link>
+                        {b.influencerId ? (
+                          <Link
+                            to="/influencers/$id"
+                            params={{ id: b.influencerId }}
+                            className="block truncate text-sm font-semibold hover:underline"
+                          >
+                            {b.name}
+                          </Link>
+                        ) : (
+                          <p className="truncate text-sm font-semibold">{b.name}</p>
+                        )}
                         <p className="num text-xs text-muted-foreground">{b.date || "—"}</p>
                       </div>
                       <StatusBadge value={b.status} />
@@ -326,6 +360,16 @@ function CampaignDetail() {
           )}
         </section>
       </div>
+
+      <ConfirmDialog
+        open={confirmCancel}
+        onOpenChange={setConfirmCancel}
+        title={`Cancel "${campaign.title}"?`}
+        description="Cancelling stops creator applications and marks this campaign as cancelled."
+        confirmLabel="Cancel campaign"
+        destructive
+        onConfirm={() => applyStatusChange("cancelled")}
+      />
     </div>
   );
 }

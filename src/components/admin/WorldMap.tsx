@@ -94,9 +94,14 @@ export function WorldMap({ markers, center, onSelect, className }: WorldMapProps
     circleRef.current = null;
     if (center) {
       if (center.radiusKm) {
+        const primaryColor =
+          (el.current ? getComputedStyle(el.current).getPropertyValue("--primary").trim() : "") ||
+          getComputedStyle(document.documentElement).getPropertyValue("--primary").trim() ||
+          "#0d9488";
         circleRef.current = L.circle([center.lat, center.lng], {
           radius: center.radiusKm * 1000,
-          color: "var(--primary)",
+          color: primaryColor,
+          fillColor: primaryColor,
           weight: 1,
           fillOpacity: 0.08,
         }).addTo(map);

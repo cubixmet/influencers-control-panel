@@ -63,7 +63,10 @@ function LoginPage() {
       subtitle="Use your corporate @influencers.com account."
     >
       {errorMessage && (
-        <div className="mb-4 text-xs text-destructive bg-destructive/10 p-2.5 rounded-md">
+        <div
+          role="alert"
+          className="mb-4 rounded-md bg-destructive/10 p-2.5 text-xs text-destructive"
+        >
           {errorMessage}
         </div>
       )}
@@ -73,6 +76,7 @@ function LoginPage() {
           <Input
             id="email"
             type="email"
+            autoComplete="email"
             className="h-10 w-full min-w-0 box-border"
             required
             autoFocus
@@ -87,6 +91,7 @@ function LoginPage() {
             <Input
               id="password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
               className="h-10 w-full min-w-0 box-border pr-10"
               required
               value={password}
@@ -95,7 +100,7 @@ function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}

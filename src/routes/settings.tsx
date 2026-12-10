@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { adminApi } from "@/lib/admin-api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
@@ -153,9 +154,34 @@ function SettingsPage() {
   const currentSection = navSections.find((s) => s.id === active) ?? navSections[0]!;
   const sectionSettings = settingsList.filter((s) => s.section.toLowerCase() === active);
 
-  const hasChanges = sectionSettings.some(
-    (s) => drafts[s.key] !== serializeDraftValue(s.value_json),
-  );
+  const isModified = (s: BackendSetting) => drafts[s.key] !== serializeDraftValue(s.value_json);
+  const hasChanges = sectionSettings.some(isModified);
+  const hasAnyChanges = settingsList.some(isModified);
+
+  const jsonErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    for (const s of sectionSettings) {
+      if (typeof s.value_json === "object" && s.value_json !== null) {
+        try {
+          JSON.parse(String(drafts[s.key] ?? ""));
+        } catch {
+          errs[s.key] = "Invalid JSON syntax";
+        }
+      }
+    }
+    return errs;
+  }, [sectionSettings, drafts]);
+  const hasJsonErrors = Object.keys(jsonErrors).length > 0;
+
+  useEffect(() => {
+    if (!hasAnyChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasAnyChanges]);
 
   const handleSave = async () => {
     const modified = sectionSettings.filter(
@@ -217,12 +243,21 @@ function SettingsPage() {
       )}
 
       <div className="grid gap-3 lg:grid-cols-[236px_1fr]">
-        <nav className="panel flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible">
+        <nav
+          aria-label="Settings sections"
+          className="panel flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible"
+        >
           {navSections.map((s) => {
-            const count = settingsList.filter((item) => item.section.toLowerCase() === s.id).length;
+            const sectionItems = settingsList.filter(
+              (item) => item.section.toLowerCase() === s.id,
+            );
+            const count = sectionItems.length;
+            const dirty = sectionItems.some(isModified);
             return (
               <button
                 key={s.id}
+                type="button"
+                aria-current={s.id === active ? "page" : undefined}
                 onClick={() => setActive(s.id)}
                 className={cn(
                   "flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
@@ -233,6 +268,13 @@ function SettingsPage() {
               >
                 <s.icon className="size-4 shrink-0" />
                 <span className="flex-1 whitespace-nowrap">{s.label}</span>
+                {dirty && (
+                  <span
+                    className="size-2 shrink-0 rounded-full bg-warning"
+                    title="Unsaved changes"
+                    aria-label="Unsaved changes"
+                  />
+                )}
                 {count > 0 && (
                   <span className="num text-[11px] text-muted-foreground">{count}</span>
                 )}
@@ -245,10 +287,22 @@ function SettingsPage() {
           <div className="mb-4 flex items-center gap-2 border-b border-border pb-3">
             <currentSection.icon className="size-4 text-primary" />
             <h3 className="text-sm font-semibold">{currentSection.label}</h3>
+            {hasChanges && (
+              <span className="ml-auto rounded-full border border-warning/35 bg-warning/18 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
+                Unsaved changes
+              </span>
+            )}
           </div>
 
           {loading ? (
-            <p className="py-6 text-sm text-muted-foreground">Loading settings...</p>
+            <div className="max-w-xl space-y-3 py-2">
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={`sk-${i}`} className="space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ))}
+            </div>
           ) : sectionSettings.length === 0 ? (
             <p className="py-6 text-sm text-muted-foreground">
               No configuration keys are registered for {currentSection.label} on the backend.
@@ -258,6 +312,7 @@ function SettingsPage() {
               <div className="flex max-w-xl flex-col gap-3">
                 {sectionSettings.map((setting) => {
                   const val = drafts[setting.key];
+                  const fieldId = `setting-${setting.key}`;
                   if (typeof setting.value_json === "boolean") {
                     return (
                       <div
@@ -265,12 +320,15 @@ function SettingsPage() {
                         className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5"
                       >
                         <div>
-                          <p className="text-sm font-medium">{formatKeyLabel(setting.key)}</p>
+                          <Label htmlFor={fieldId} className="text-sm font-medium">
+                            {formatKeyLabel(setting.key)}
+                          </Label>
                           {setting.description && (
                             <p className="text-xs text-muted-foreground">{setting.description}</p>
                           )}
                         </div>
                         <Switch
+                          id={fieldId}
                           checked={Boolean(val)}
                           onCheckedChange={(checked) =>
                             setDrafts((prev) => ({ ...prev, [setting.key]: checked }))
@@ -284,20 +342,20 @@ function SettingsPage() {
                     typeof setting.value_json === "object" && setting.value_json !== null;
                   const strVal = String(val ?? "");
                   const isLong = isObject || strVal.length > 80;
+                  const jsonErr = jsonErrors[setting.key];
 
                   return (
                     <div key={setting.key} className="grid gap-1.5">
-                      <Label htmlFor={`setting-${setting.key}`}>
-                        {formatKeyLabel(setting.key)}
-                      </Label>
+                      <Label htmlFor={fieldId}>{formatKeyLabel(setting.key)}</Label>
                       {setting.description && (
                         <p className="text-xs text-muted-foreground">{setting.description}</p>
                       )}
                       {isLong ? (
                         <Textarea
-                          id={`setting-${setting.key}`}
+                          id={fieldId}
                           rows={isObject ? 4 : 3}
                           value={strVal}
+                          aria-invalid={Boolean(jsonErr)}
                           onChange={(e) =>
                             setDrafts((prev) => ({ ...prev, [setting.key]: e.target.value }))
                           }
@@ -305,13 +363,18 @@ function SettingsPage() {
                         />
                       ) : (
                         <Input
-                          id={`setting-${setting.key}`}
+                          id={fieldId}
                           type={typeof setting.value_json === "number" ? "number" : "text"}
                           value={strVal}
                           onChange={(e) =>
                             setDrafts((prev) => ({ ...prev, [setting.key]: e.target.value }))
                           }
                         />
+                      )}
+                      {jsonErr && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {jsonErr}
+                        </p>
                       )}
                     </div>
                   );
@@ -321,10 +384,10 @@ function SettingsPage() {
               <div className="mt-5 flex gap-2 border-t border-border pt-4">
                 <Button
                   size="sm"
-                  disabled={saving || !hasChanges}
+                  disabled={saving || !hasChanges || hasJsonErrors}
                   onClick={() => void handleSave()}
                 >
-                  {saving ? "Saving..." : "Save changes"}
+                  {saving ? "Saving…" : "Save changes"}
                 </Button>
                 <Button
                   size="sm"

@@ -11,6 +11,7 @@ import {
   Scripts,
 } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
+import { Loader2 } from "lucide-react";
 
 import appCss from "../styles.css?url";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
@@ -57,6 +58,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
+            type="button"
             onClick={() => {
               router.invalidate();
               reset();
@@ -65,13 +67,21 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
           >
             Try again
           </button>
-          <a
-            href="/"
+          <Link
+            to="/"
             className="inline-flex items-center justify-center rounded-md border border-input bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent"
           >
             Go to dashboard
-          </a>
+          </Link>
         </div>
+        {error != null && (
+          <details className="mt-4 rounded-md border border-border bg-muted/40 p-3 text-left text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">Error details</summary>
+            <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-words font-mono text-[11px]">
+              {error instanceof Error ? error.message : String(error)}
+            </pre>
+          </details>
+        )}
       </div>
     </div>
   );
@@ -163,18 +173,32 @@ function RootComponent() {
   }
 
   if (!authed) {
-    return <div className="min-h-screen bg-background" />;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="size-6 animate-spin text-primary" aria-label="Verifying session" />
+      </div>
+    );
   }
 
   return (
     <QueryClientProvider client={queryClient}>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground"
+      >
+        Skip to main content
+      </a>
       <SidebarProvider>
         <MobileNavCloser />
         <div className="flex min-h-screen w-full min-w-0 overflow-x-hidden">
           <AdminSidebar />
           <SidebarInset className="min-w-0 flex-1 overflow-x-hidden bg-background">
             <AdminHeader />
-            <main className="min-w-0 flex-1 overflow-x-hidden p-3 sm:p-4 lg:p-6">
+            <main
+              id="main-content"
+              tabIndex={-1}
+              className="min-w-0 flex-1 overflow-x-hidden p-3 sm:p-4 lg:p-6 focus:outline-none"
+            >
               {/* Required: nested routes render here. */}
               <Outlet />
             </main>

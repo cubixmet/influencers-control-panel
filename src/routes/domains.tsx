@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CheckCircle2, Copy, Info, Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
@@ -47,16 +47,18 @@ interface DnsProbeRecord {
 
 function DomainsPage() {
   const [domainList, setDomainList] = useState<DomainRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [instructions, setInstructions] = useState<DomainRecord | null>(null);
   const [diagnosing, setDiagnosing] = useState<DomainRecord | null>(null);
   const [disconnectInfo, setDisconnectInfo] = useState<DomainRecord | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadDomains = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getDomains()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
         const mapped: DomainRecord[] = list.map((d: any) => ({
           id: String(d.id),
@@ -79,14 +81,16 @@ function DomainsPage() {
         setDomainList(mapped);
       })
       .catch((err: any) => {
-        toast.error("Failed to load domains", {
-          description: err?.response?.data?.detail || err?.message,
-        });
-      });
-    return () => {
-      active = false;
-    };
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load domains";
+        setError(msg);
+        toast.error("Failed to load domains", { description: msg });
+      })
+      .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadDomains();
+  }, [loadDomains]);
 
   const copyInstructions = async (d: DomainRecord) => {
     const txtToken = d.dnsTxtToken || `verify=${d.id.toLowerCase()}`;
@@ -158,42 +162,43 @@ function DomainsPage() {
         description="Custom domains and subdomains connected to creator websites."
       />
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={domainList}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search domain or creator…"
-          search={(r, t) =>
-            r.domain.toLowerCase().includes(t) || r.creator.toLowerCase().includes(t)
-          }
-          mobileCard={(r) => (
-            <>
-              <p className="num truncate text-sm font-semibold text-primary">{r.domain}</p>
-              <p className="truncate text-xs text-muted-foreground">{r.creator}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.verification} />
-                <StatusBadge value={r.ssl} />
-                <span className="ml-auto text-xs capitalize text-muted-foreground">{r.type}</span>
-              </div>
-            </>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                { label: "Verify DNS", onSelect: () => setDiagnosing(r) },
-                { label: "View instructions", onSelect: () => setInstructions(r) },
-                {
-                  label: "Disconnect info",
-                  onSelect: () => setDisconnectInfo(r),
-                  separatorBefore: true,
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+      <DataTable
+        rows={domainList}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadDomains}
+        getId={(r) => r.id}
+        searchPlaceholder="Search domain or creator…"
+        search={(r, t) =>
+          r.domain.toLowerCase().includes(t) || r.creator.toLowerCase().includes(t)
+        }
+        mobileCard={(r) => (
+          <>
+            <p className="num truncate text-sm font-semibold text-primary">{r.domain}</p>
+            <p className="truncate text-xs text-muted-foreground">{r.creator}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.verification} />
+              <StatusBadge value={r.ssl} />
+              <span className="ml-auto text-xs capitalize text-muted-foreground">{r.type}</span>
+            </div>
+          </>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              { label: "Verify DNS", onSelect: () => setDiagnosing(r) },
+              { label: "View instructions", onSelect: () => setInstructions(r) },
+              {
+                label: "Disconnect info",
+                onSelect: () => setDisconnectInfo(r),
+                separatorBefore: true,
+              },
+            ]}
+          />
+        )}
+      />
 
       <Dialog open={Boolean(instructions)} onOpenChange={(o) => !o && setInstructions(null)}>
         <DialogContent>
@@ -233,9 +238,14 @@ function DomainsPage() {
               </tbody>
             </table>
           </div>
-          <Button onClick={() => instructions && void copyInstructions(instructions)}>
-            <Copy className="size-4" /> Copy DNS instructions
-          </Button>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setInstructions(null)}>
+              Close
+            </Button>
+            <Button onClick={() => instructions && void copyInstructions(instructions)}>
+              <Copy className="size-4" /> Copy DNS instructions
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -349,6 +359,10 @@ function DnsDiagnostics({
           {checking ? (
             <div className="flex items-center gap-2 rounded-lg border border-border p-4 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Running live DNS probe...
+            </div>
+          ) : records.length === 0 && !errorMsg ? (
+            <div className="rounded-lg border border-border p-4 text-center text-sm text-muted-foreground">
+              No DNS records were returned for this domain.
             </div>
           ) : (
             records.map((r) => {

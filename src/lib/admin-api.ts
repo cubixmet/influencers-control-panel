@@ -20,7 +20,13 @@ export const adminApi = {
 
   async moderateInfluencer(
     id: string,
-    data: { verification_status?: string; status?: string; is_featured?: boolean },
+    data: {
+      verification_status?: string;
+      status?: string;
+      is_featured?: boolean;
+      reason?: string;
+      note?: string;
+    },
   ) {
     const res = await apiClient.patch(`/admin/influencers/${id}/`, data);
     return res.data;
@@ -48,7 +54,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateBusiness(id: string, data: { status?: string; verification_status?: string }) {
+  async moderateBusiness(
+    id: string,
+    data: { status?: string; verification_status?: string; reason?: string },
+  ) {
     const res = await apiClient.patch(`/admin/businesses/${id}/`, data);
     return res.data;
   },
@@ -64,7 +73,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateCampaign(id: string, data: { status?: string; is_featured?: boolean }) {
+  async moderateCampaign(
+    id: string,
+    data: { status?: string; is_featured?: boolean; reason?: string },
+  ) {
     const res = await apiClient.patch(`/admin/campaigns/${id}/`, data);
     return res.data;
   },
@@ -80,7 +92,7 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateRequirement(id: string, data: { status: string }) {
+  async moderateRequirement(id: string, data: { status: string; reason?: string }) {
     const res = await apiClient.patch(`/admin/requirements/${id}/`, data);
     return res.data;
   },

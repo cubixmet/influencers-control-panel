@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { Loader2 } from "lucide-react";
 
 import { AuthLayout } from "@/components/admin/AuthLayout";
 import { Button } from "@/components/ui/button";
@@ -62,7 +63,11 @@ function MfaPage() {
   };
 
   if (!mfaToken) {
-    return null;
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background">
+        <Loader2 className="size-6 animate-spin text-primary" aria-label="Redirecting to sign in" />
+      </div>
+    );
   }
 
   return (
@@ -75,28 +80,35 @@ function MfaPage() {
       }
     >
       {errorMessage && (
-        <div className="mb-4 rounded-md bg-destructive/10 p-2.5 text-xs text-destructive">
+        <div
+          role="alert"
+          className="mb-4 rounded-md bg-destructive/10 p-2.5 text-xs text-destructive"
+        >
           {errorMessage}
         </div>
       )}
       <form onSubmit={handleVerify} className="flex flex-col items-center gap-4">
-        <InputOTP maxLength={6} value={code} onChange={setCode} disabled={submitting}>
+        <InputOTP autoFocus maxLength={6} value={code} onChange={setCode} disabled={submitting}>
           <InputOTPGroup>
             {[0, 1, 2, 3, 4, 5].map((i) => (
-              <InputOTPSlot key={i} index={i} className="size-11 text-base" />
+              <InputOTPSlot key={i} index={i} className="size-10 text-base sm:size-11" />
             ))}
           </InputOTPGroup>
         </InputOTP>
         <Button type="submit" className="h-10 w-full" disabled={submitting || code.length < 6}>
-          {submitting ? "Verifying..." : "Verify & continue"}
+          {submitting ? "Verifying…" : "Verify & continue"}
         </Button>
-        <Link
-          to="/login"
-          onClick={() => clearPendingMfa()}
-          className="text-xs text-muted-foreground hover:text-foreground"
-        >
-          Back to sign in
-        </Link>
+        <p className="text-center text-xs text-muted-foreground">
+          Didn&apos;t receive a code?{" "}
+          <Link
+            to="/login"
+            onClick={() => clearPendingMfa()}
+            className="font-medium text-foreground underline-offset-4 hover:underline"
+          >
+            Back to sign in
+          </Link>{" "}
+          to request a new verification email.
+        </p>
       </form>
     </AuthLayout>
   );

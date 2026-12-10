@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { UserPlus } from "lucide-react";
+import { AlertCircle, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { FormDialog, saved } from "@/components/admin/Dialogs";
+import { ConfirmDialog, FormDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { adminApi } from "@/lib/admin-api";
 
@@ -66,6 +67,7 @@ type PendingInvite = {
   email: string;
   role: string;
   expiresAt: string;
+  token?: string;
 };
 
 function formatLevel(raw?: string): string {
@@ -85,16 +87,33 @@ function RolesPage() {
   const [roleTemplates, setRoleTemplates] = useState<RoleTemplate[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Staff | null>(null);
+  const [confirmDeactivate, setConfirmDeactivate] = useState<{
+    staff: Staff;
+    roleId: string;
+  } | null>(null);
+  const [revokingInvite, setRevokingInvite] = useState<PendingInvite | null>(null);
 
   const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const [templatesRes, staffRes, invitesRes] = await Promise.allSettled([
         adminApi.getRoleTemplates(),
         adminApi.getStaff(),
         adminApi.getStaffInvitations(),
       ]);
+
+      if (
+        templatesRes.status === "rejected" &&
+        staffRes.status === "rejected" &&
+        invitesRes.status === "rejected"
+      ) {
+        setError("Failed to load roles and staff records.");
+      }
 
       if (templatesRes.status === "fulfilled") {
         const list = Array.isArray(templatesRes.value)
@@ -109,6 +128,8 @@ function RolesPage() {
             permissions: Array.isArray(t.permissions) ? t.permissions : [],
           })),
         );
+      } else {
+        setError("Failed to load role templates.");
       }
 
       if (staffRes.status === "fulfilled") {
@@ -146,13 +167,16 @@ function RolesPage() {
             email: inv.email,
             role: inv.role_name || "Admin",
             expiresAt: inv.expires_at ? new Date(inv.expires_at).toLocaleDateString() : "7 days",
+            token: inv.token || undefined,
           }));
         setPendingInvites(pending);
       }
     } catch (err: any) {
-      toast.error("Failed to load roles & staff", {
-        description: err?.response?.data?.detail || err?.message,
-      });
+      const msg = err?.response?.data?.detail || err?.message || "Failed to load roles & staff";
+      setError(msg);
+      toast.error("Failed to load roles & staff", { description: msg });
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -192,10 +216,31 @@ function RolesPage() {
         }
       />
 
+      {error && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadData()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div className="panel overflow-x-auto">
-        {roleTemplates.length === 0 ? (
+        {loading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 5 }, (_, i) => (
+              <Skeleton key={`rsk-${i}`} className="h-8 w-full" />
+            ))}
+          </div>
+        ) : roleTemplates.length === 0 ? (
           <div className="p-6 text-center text-sm text-muted-foreground">
-            Loading role templates and permission matrix...
+            No role templates configured.
           </div>
         ) : (
           <table className="w-full min-w-[820px] text-sm">
@@ -243,7 +288,18 @@ function RolesPage() {
           <h3 className="text-sm font-semibold">Admin team ({staff.length})</h3>
         </div>
         <div className="divide-y divide-border/70">
-          {staff.length === 0 ? (
+          {loading ? (
+            Array.from({ length: 3 }, (_, i) => (
+              <div key={`ssk-${i}`} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton className="size-8 rounded-full" />
+                <div className="flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-3 w-48" />
+                </div>
+                <Skeleton className="h-6 w-16" />
+              </div>
+            ))
+          ) : staff.length === 0 ? (
             <div className="p-6 text-center text-sm text-muted-foreground">
               No staff members found.
             </div>
@@ -281,14 +337,14 @@ function RolesPage() {
       {pendingInvites.length > 0 && (
         <div className="panel">
           <div className="border-b border-border px-4 py-3">
-            <h3 className="text-sm font-semibold text-warning">
+            <h3 className="text-sm font-semibold text-warning-foreground">
               Pending Invitations ({pendingInvites.length})
             </h3>
           </div>
           <div className="divide-y divide-border/70">
             {pendingInvites.map((inv) => (
-              <div key={inv.id} className="flex items-center gap-3 px-4 py-2.5">
-                <div className="grid size-8 place-items-center rounded-full bg-warning/10 text-xs font-bold text-warning">
+              <div key={inv.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
+                <div className="grid size-8 place-items-center rounded-full bg-warning/18 text-xs font-bold text-warning-foreground">
                   @
                 </div>
                 <div className="min-w-0 flex-1">
@@ -297,9 +353,19 @@ function RolesPage() {
                     Expires: {inv.expiresAt}
                   </p>
                 </div>
-                <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-semibold text-warning">
+                <span className="rounded-full border border-warning/35 bg-warning/18 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
                   Pending ({inv.role})
                 </span>
+                {inv.token && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-8 px-2 text-xs text-destructive"
+                    onClick={() => setRevokingInvite(inv)}
+                  >
+                    Revoke
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -341,12 +407,12 @@ function RolesPage() {
               last_name: parts.slice(1).join(" "),
             });
             saved("Invite sent", String(v["email"]));
-            setInviting(false);
             void loadData();
           } catch (err: any) {
             const msg =
               err?.response?.data?.detail || err?.message || "Failed to invite staff member";
             toast.error("Invite failed", { description: msg });
+            throw err;
           }
         }}
       />
@@ -374,18 +440,71 @@ function RolesPage() {
         }
         onSubmit={async (v) => {
           if (!editing) return;
+          const nextActive = Boolean(v["active"]);
+          const roleId = String(v["role"]);
+          if (editing.active && !nextActive) {
+            setConfirmDeactivate({ staff: editing, roleId });
+            return;
+          }
           try {
             await adminApi.updateStaff(editing.id, {
-              role_template_id: String(v["role"]),
-              is_active: Boolean(v["active"]),
+              role_template_id: roleId,
+              is_active: nextActive,
             });
             saved("Admin updated", editing.name);
-            setEditing(null);
             void loadData();
           } catch (err: any) {
             toast.error("Failed to update staff member", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmDeactivate)}
+        onOpenChange={(o) => !o && setConfirmDeactivate(null)}
+        title={`Deactivate ${confirmDeactivate?.staff.name ?? "staff member"}?`}
+        description="This staff member will immediately lose access to the SaaS Manager console."
+        confirmLabel="Deactivate staff"
+        destructive
+        onConfirm={async () => {
+          if (!confirmDeactivate) return;
+          try {
+            await adminApi.updateStaff(confirmDeactivate.staff.id, {
+              role_template_id: confirmDeactivate.roleId,
+              is_active: false,
+            });
+            saved("Staff deactivated", confirmDeactivate.staff.name);
+            void loadData();
+          } catch (err: any) {
+            toast.error("Failed to deactivate staff member", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(revokingInvite)}
+        onOpenChange={(o) => !o && setRevokingInvite(null)}
+        title={`Revoke invite for ${revokingInvite?.email ?? ""}?`}
+        description="The invitation link will stop working immediately."
+        confirmLabel="Revoke invite"
+        destructive
+        onConfirm={async () => {
+          if (!revokingInvite?.token) return;
+          try {
+            await adminApi.revokeStaffInvite(revokingInvite.token);
+            setPendingInvites((prev) => prev.filter((x) => x.id !== revokingInvite.id));
+            saved("Invitation revoked", revokingInvite.email);
+          } catch (err: any) {
+            toast.error("Failed to revoke invitation", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
           }
         }}
       />

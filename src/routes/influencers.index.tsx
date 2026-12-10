@@ -65,8 +65,11 @@ const PLATFORMS = [
 function InfluencersPage() {
   const [rows, setRows] = useState<Influencer[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const fetchInfluencers = () => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getInfluencers()
       .then((res: any) => {
@@ -120,9 +123,9 @@ function InfluencersPage() {
         setRows(list);
       })
       .catch((err: any) => {
-        toast.error("Failed to load influencers", {
-          description: err?.response?.data?.detail || err?.message,
-        });
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load influencers";
+        setError(msg);
+        toast.error("Failed to load influencers", { description: msg });
         setRows([]);
       })
       .finally(() => {
@@ -249,7 +252,7 @@ function InfluencersPage() {
       key: "website",
       header: "Website",
       secondary: true,
-      cell: (r) => <StatusBadge value={r.websiteStatus === "none" ? "draft" : r.websiteStatus} />,
+      cell: (r) => <StatusBadge value={r.websiteStatus} />,
     },
     { key: "status", header: "Status", cell: (r) => <StatusBadge value={r.status} /> },
     {
@@ -363,64 +366,71 @@ function InfluencersPage() {
         }
       />
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={rows}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search by name, handle or city…"
-          search={(r, t) =>
-            r.name.toLowerCase().includes(t) ||
-            r.handle.toLowerCase().includes(t) ||
-            (r.location?.city || "").toLowerCase().includes(t)
-          }
-          mobileCard={(r) => (
-            <Link to="/influencers/$id" params={{ id: r.id }} className="block">
-              <div className="flex items-center gap-2.5">
-                <UserAvatar src={r.avatar} name={r.name} size={36} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{r.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {r.categories[0] || "General"} · {r.location.city},{" "}
-                    {r.location.countryCode || r.location.country}
-                  </p>
-                </div>
+      <DataTable
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={fetchInfluencers}
+        getId={(r) => r.id}
+        searchPlaceholder="Search by name, handle or city…"
+        search={(r, t) =>
+          r.name.toLowerCase().includes(t) ||
+          r.handle.toLowerCase().includes(t) ||
+          (r.location?.city || "").toLowerCase().includes(t)
+        }
+        mobileCard={(r) => (
+          <Link to="/influencers/$id" params={{ id: r.id }} className="block">
+            <div className="flex items-center gap-2.5">
+              <UserAvatar src={r.avatar} name={r.name} size={36} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {r.categories[0] || "General"} · {r.location.city},{" "}
+                  {r.location.countryCode || r.location.country}
+                </p>
               </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <StatusBadge value={r.verification} />
-                <span className="num ml-auto text-xs font-semibold">
-                  {compact(r.followers)} followers
-                </span>
-              </div>
-            </Link>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                {
-                  label: "View",
-                  node: (
-                    <Link to="/influencers/$id" params={{ id: r.id }}>
-                      View
-                    </Link>
-                  ),
-                },
-                { label: "Moderate", onSelect: () => setModerating(r) },
-                { label: "Verify", onSelect: () => setVerifying(r) },
-                { label: "Activate", onSelect: () => setToggling({ i: r, to: "active" }) },
-                {
-                  label: "Suspend",
-                  onSelect: () => setToggling({ i: r, to: "suspended" }),
-                  destructive: true,
-                  separatorBefore: true,
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              <StatusBadge value={r.verification} />
+              <span className="num ml-auto text-xs font-semibold">
+                {compact(r.followers)} followers
+              </span>
+            </div>
+          </Link>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "View",
+                node: (
+                  <Link to="/influencers/$id" params={{ id: r.id }}>
+                    View
+                  </Link>
+                ),
+              },
+              { label: "Moderate", onSelect: () => setModerating(r) },
+              { label: "Verify", onSelect: () => setVerifying(r) },
+              ...(r.status !== "active"
+                ? [{ label: "Activate", onSelect: () => setToggling({ i: r, to: "active" }) }]
+                : []),
+              ...(r.status !== "suspended"
+                ? [
+                    {
+                      label: "Suspend",
+                      onSelect: () => setToggling({ i: r, to: "suspended" }),
+                      destructive: true,
+                      separatorBefore: true,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      />
 
       <FormDialog
         open={adding}
@@ -442,7 +452,6 @@ function InfluencersPage() {
             toast.success("Creator created", {
               description: `${String(v["name"])} (${String(v["handle"])}) was successfully onboarded.`,
             });
-            setAdding(false);
             fetchInfluencers();
           } catch (err: any) {
             const errorMsg =
@@ -452,6 +461,7 @@ function InfluencersPage() {
               err.message ||
               "Could not create creator.";
             toast.error("Failed to add influencer", { description: errorMsg });
+            throw err;
           }
         }}
       />
@@ -489,16 +499,20 @@ function InfluencersPage() {
             toast.error("Failed to update creator", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />
       <VerifyDialog
         creator={verifying}
         onClose={() => setVerifying(null)}
-        onDecide={async (c, d) => {
+        onDecide={async (c, d, note) => {
           const nextStatus = d === "approve" ? "VERIFIED" : d === "reject" ? "REJECTED" : "PENDING";
           try {
-            await adminApi.moderateInfluencer(c.id, { verification_status: nextStatus });
+            await adminApi.moderateInfluencer(c.id, {
+              verification_status: nextStatus,
+              ...(note.trim() ? { note: note.trim() } : {}),
+            });
             update(c.id, {
               verification:
                 d === "approve" ? "verified" : d === "reject" ? "unverified" : "pending",
@@ -515,6 +529,7 @@ function InfluencersPage() {
             toast.error("Failed to update verification status", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />
@@ -528,11 +543,14 @@ function InfluencersPage() {
         }
         confirmLabel={toggling?.to === "suspended" ? "Suspend account" : "Activate account"}
         destructive={toggling?.to === "suspended"}
-        onConfirm={async () => {
+        onConfirm={async (reason) => {
           if (!toggling) return;
           const nextStatus = toggling.to === "suspended" ? "SUSPENDED" : "ACTIVE";
           try {
-            await adminApi.moderateInfluencer(toggling.i.id, { status: nextStatus });
+            await adminApi.moderateInfluencer(toggling.i.id, {
+              status: nextStatus,
+              reason,
+            });
             update(toggling.i.id, { status: toggling.to });
             saved(
               toggling.to === "suspended" ? "Account suspended" : "Account activated",
@@ -542,6 +560,7 @@ function InfluencersPage() {
             toast.error("Failed to update account status", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
       />
@@ -558,23 +577,38 @@ function VerifyDialog({
 }: {
   creator: Influencer | null;
   onClose: () => void;
-  onDecide: (c: Influencer, d: Decision) => Promise<void>;
+  onDecide: (c: Influencer, d: Decision, note: string) => Promise<void>;
 }) {
   const [note, setNote] = useState("");
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  useEffect(() => setNote(""), [creator]);
+  useEffect(() => {
+    setNote("");
+    setNoteError(null);
+  }, [creator]);
   const decide = async (d: Decision) => {
     if (!creator) return;
+    if ((d === "reject" || d === "info") && !note.trim()) {
+      setNoteError(
+        d === "reject"
+          ? "Please provide a reason before rejecting verification."
+          : "Please specify what information is needed.",
+      );
+      return;
+    }
+    setNoteError(null);
     setSubmitting(true);
     try {
-      await onDecide(creator, d);
+      await onDecide(creator, d, note);
       onClose();
+    } catch {
+      // Keep dialog open on error
     } finally {
       setSubmitting(false);
     }
   };
   return (
-    <Dialog open={Boolean(creator)} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={Boolean(creator)} onOpenChange={(o) => !o && !submitting && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Verification review</DialogTitle>
@@ -594,19 +628,29 @@ function VerifyDialog({
               <StatusBadge value={creator.verification} />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="vnote">Note to creator (optional)</Label>
+              <Label htmlFor="vnote">Note to creator (required for reject / request info)</Label>
               <Textarea
                 id="vnote"
                 rows={3}
                 value={note}
-                onChange={(e) => setNote(e.target.value)}
+                onChange={(e) => {
+                  setNote(e.target.value);
+                  if (noteError) setNoteError(null);
+                }}
+                aria-invalid={Boolean(noteError)}
                 placeholder="e.g. Please upload a government ID that matches your profile name."
               />
+              {noteError && (
+                <p className="text-xs text-destructive" role="alert">
+                  {noteError}
+                </p>
+              )}
             </div>
           </div>
         )}
         <DialogFooter className="gap-2">
           <Button
+            type="button"
             variant="outline"
             className="h-10"
             disabled={submitting}
@@ -615,6 +659,7 @@ function VerifyDialog({
             Request info
           </Button>
           <Button
+            type="button"
             variant="destructive"
             className="h-10"
             disabled={submitting}
@@ -622,7 +667,12 @@ function VerifyDialog({
           >
             Reject
           </Button>
-          <Button className="h-10" disabled={submitting} onClick={() => void decide("approve")}>
+          <Button
+            type="button"
+            className="h-10"
+            disabled={submitting}
+            onClick={() => void decide("approve")}
+          >
             Approve
           </Button>
         </DialogFooter>

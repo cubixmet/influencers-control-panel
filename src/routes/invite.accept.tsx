@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { Eye, EyeOff } from "lucide-react";
 import { z } from "zod";
 import { toast } from "sonner";
 
@@ -36,6 +37,8 @@ function InvitePage() {
   const navigate = useNavigate();
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [showPw2, setShowPw2] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [revoked, setRevoked] = useState(false);
@@ -87,7 +90,10 @@ function InvitePage() {
         }
       >
         {errorMsg && (
-          <div className="mb-4 rounded-md bg-destructive/10 p-3 text-xs font-medium text-destructive">
+          <div
+            role="alert"
+            className="mb-4 rounded-md bg-destructive/10 p-3 text-xs font-medium text-destructive"
+          >
             {errorMsg}
           </div>
         )}
@@ -166,42 +172,79 @@ function InvitePage() {
     >
       <form className="flex flex-col gap-3" onSubmit={handleSubmit}>
         {errorMsg && (
-          <div className="rounded-md bg-destructive/10 p-3 text-xs font-medium text-destructive">
+          <div
+            role="alert"
+            className="rounded-md bg-destructive/10 p-3 text-xs font-medium text-destructive"
+          >
             {errorMsg}
           </div>
         )}
         <div className="grid gap-1.5">
           <Label htmlFor="pw">New password</Label>
-          <Input
-            id="pw"
-            type="password"
-            className="h-10"
-            value={pw}
-            onChange={(e) => setPw(e.target.value)}
-            disabled={isSubmitting}
-            placeholder="At least 8 characters"
-          />
-          {tooShort && <p className="text-xs text-destructive">Use at least 8 characters.</p>}
+          <div className="relative">
+            <Input
+              id="pw"
+              type={showPw ? "text" : "password"}
+              autoComplete="new-password"
+              className="h-10 pr-10"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              disabled={isSubmitting}
+              aria-invalid={tooShort}
+              aria-describedby={tooShort ? "pw-error" : undefined}
+              placeholder="At least 8 characters"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={showPw ? "Hide new password" : "Show new password"}
+            >
+              {showPw ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
+          {tooShort && (
+            <p id="pw-error" role="alert" className="text-xs text-destructive">
+              Use at least 8 characters.
+            </p>
+          )}
         </div>
         <div className="grid gap-1.5">
           <Label htmlFor="pw2">Confirm password</Label>
-          <Input
-            id="pw2"
-            type="password"
-            className="h-10"
-            value={pw2}
-            onChange={(e) => setPw2(e.target.value)}
-            disabled={isSubmitting}
-            placeholder="Re-enter password"
-          />
-          {mismatch && <p className="text-xs text-destructive">Passwords don't match.</p>}
+          <div className="relative">
+            <Input
+              id="pw2"
+              type={showPw2 ? "text" : "password"}
+              autoComplete="new-password"
+              className="h-10 pr-10"
+              value={pw2}
+              onChange={(e) => setPw2(e.target.value)}
+              disabled={isSubmitting}
+              aria-invalid={mismatch}
+              aria-describedby={mismatch ? "pw2-error" : undefined}
+              placeholder="Re-enter password"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPw2((v) => !v)}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={showPw2 ? "Hide confirm password" : "Show confirm password"}
+            >
+              {showPw2 ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+            </button>
+          </div>
+          {mismatch && (
+            <p id="pw2-error" role="alert" className="text-xs text-destructive">
+              Passwords don&apos;t match.
+            </p>
+          )}
         </div>
         <Button
           type="submit"
           className="h-10"
           disabled={isSubmitting || pw.length < 8 || pw !== pw2}
         >
-          {isSubmitting ? "Activating account..." : "Set password & continue"}
+          {isSubmitting ? "Activating account…" : "Set password & continue"}
         </Button>
       </form>
     </AuthLayout>

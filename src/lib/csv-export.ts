@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { saved } from "@/components/admin/Dialogs";
 
 export interface CsvColumn<T> {
@@ -7,7 +8,9 @@ export interface CsvColumn<T> {
 
 export function exportToCsv<T>(filename: string, columns: CsvColumn<T>[], items: T[]) {
   if (!items || items.length === 0) {
-    saved("Export notice", `No data available to export for ${filename}.`);
+    toast.info("Export notice", {
+      description: `No data available to export for ${filename}.`,
+    });
     return;
   }
 

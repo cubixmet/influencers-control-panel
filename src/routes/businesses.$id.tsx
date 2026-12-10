@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { ArrowLeft } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { FormDialog, saved, type FieldDef } from "@/components/admin/Dialogs";
+import { FormDialog, ReasonDialog, saved, type FieldDef } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { money } from "@/data/mock";
 import { adminApi } from "@/lib/admin-api";
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/businesses/$id")({
         const mapped = {
           id: String(biz.id),
           name: biz.company_name || biz.name || "Brand",
+          logo: biz.logo_url || biz.logo || "",
           type: biz.business_type || biz.type || "Brand",
           email: biz.contact_email || biz.email || "",
           phone: biz.contact_phone || biz.phone || "—",
@@ -62,10 +64,14 @@ export const Route = createFileRoute("/businesses/$id")({
         };
         return { business: mapped };
       }
-    } catch (err) {
+      throw notFound();
+    } catch (err: any) {
       console.error("Failed to load live business:", err);
+      if (err?.response?.status === 404 || err?.isNotFound) {
+        throw notFound();
+      }
+      throw err;
     }
-    throw notFound();
   },
   head: ({ loaderData }) => {
     if (!loaderData) {
@@ -87,7 +93,12 @@ export const Route = createFileRoute("/businesses/$id")({
     };
   },
   notFoundComponent: () => (
-    <div className="panel p-8 text-center text-sm font-semibold">Business not found</div>
+    <div className="panel flex flex-col items-center gap-3 p-8 text-center">
+      <p className="text-sm font-semibold">Business not found</p>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/businesses">Back to businesses</Link>
+      </Button>
+    </div>
   ),
   component: BusinessDetail,
 });
@@ -107,17 +118,24 @@ function BusinessDetail() {
   const [bizCampaigns, setBizCampaigns] = useState<Campaign[]>([]);
   const [bizRequirements, setBizRequirements] = useState<Requirement[]>([]);
   const [bizPayments, setBizPayments] = useState<Payment[]>([]);
+  const [relatedLoading, setRelatedLoading] = useState(true);
+  const [relatedError, setRelatedError] = useState<string | null>(null);
   const [moderating, setModerating] = useState(false);
-  const [updating, setUpdating] = useState(false);
+  const [statusReasonOpen, setStatusReasonOpen] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled([
-      adminApi.getCampaigns({ business_id: biz.id }),
-      adminApi.getRequirements({ business: biz.name }),
-      adminApi.getPayments({ search: biz.email || biz.name }),
-    ]).then(([cRes, rRes, pRes]) => {
-      if (!active) return;
+  const loadRelated = useCallback(async () => {
+    setRelatedLoading(true);
+    setRelatedError(null);
+    try {
+      const [cRes, rRes, pRes] = await Promise.allSettled([
+        adminApi.getCampaigns({ business_id: biz.id }),
+        adminApi.getRequirements({ business: biz.name }),
+        adminApi.getPayments({ search: biz.email || biz.name }),
+      ]);
+      const failedCount = [cRes, rRes, pRes].filter((r) => r.status === "rejected").length;
+      if (failedCount > 0) {
+        setRelatedError("Some business activity records failed to load.");
+      }
       if (cRes.status === "fulfilled") {
         const val = cRes.value?.results || (Array.isArray(cRes.value) ? cRes.value : []);
         const filtered = val.filter((c: any) => !c.business_id || String(c.business_id) === biz.id);
@@ -175,25 +193,26 @@ function BusinessDetail() {
           })),
         );
       }
-    });
-    return () => {
-      active = false;
-    };
+    } finally {
+      setRelatedLoading(false);
+    }
   }, [biz.id, biz.name, biz.email]);
 
-  const handleToggleStatus = async () => {
+  useEffect(() => {
+    void loadRelated();
+  }, [loadRelated]);
+
+  const handleToggleStatus = async (reason: string) => {
     const nextStatus = biz.status === "suspended" ? "ACTIVE" : "SUSPENDED";
-    setUpdating(true);
     try {
-      await adminApi.moderateBusiness(biz.id, { status: nextStatus });
+      await adminApi.moderateBusiness(biz.id, { status: nextStatus, reason });
       saved(nextStatus === "SUSPENDED" ? "Account suspended" : "Account reactivated", biz.name);
       void router.invalidate();
     } catch (err: any) {
       toast.error("Failed to update business status", {
         description: err?.response?.data?.detail || err?.message,
       });
-    } finally {
-      setUpdating(false);
+      throw err;
     }
   };
 
@@ -237,7 +256,7 @@ function BusinessDetail() {
 
       <div className="panel p-4">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <UserAvatar name={biz.name} size={64} />
+          <UserAvatar src={biz.logo} name={biz.name} size={64} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-bold tracking-tight">{biz.name}</h1>
@@ -256,8 +275,7 @@ function BusinessDetail() {
             <Button
               variant={biz.status === "suspended" ? "default" : "destructive"}
               size="sm"
-              disabled={updating}
-              onClick={() => void handleToggleStatus()}
+              onClick={() => setStatusReasonOpen(true)}
             >
               {biz.status === "suspended" ? "Reactivate" : "Suspend"}
             </Button>
@@ -288,80 +306,137 @@ function BusinessDetail() {
         </div>
       </div>
 
+      {relatedError && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{relatedError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadRelated()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       <Tabs defaultValue="campaigns">
         <TabsList className="flex w-full flex-wrap justify-start">
-          <TabsTrigger value="campaigns">Campaigns</TabsTrigger>
-          <TabsTrigger value="requirements">Requirements</TabsTrigger>
-          <TabsTrigger value="payments">Payments</TabsTrigger>
+          <TabsTrigger value="campaigns">Campaigns ({bizCampaigns.length})</TabsTrigger>
+          <TabsTrigger value="requirements">Requirements ({bizRequirements.length})</TabsTrigger>
+          <TabsTrigger value="payments">Payments ({bizPayments.length})</TabsTrigger>
         </TabsList>
 
         <TabsContent value="campaigns" className="mt-3">
           <div className="panel divide-y divide-border/70">
-            {bizCampaigns.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">No campaigns yet.</p>
-            )}
-            {bizCampaigns.map((c) => (
-              <Link
-                key={c.id}
-                to="/campaigns/$id"
-                params={{ id: c.id }}
-                className="flex flex-wrap items-center gap-2 px-4 py-2.5 hover:bg-muted/40"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{c.title}</p>
-                  <p className="num text-xs text-muted-foreground">
-                    {c.category} · {c.creators} creators · due {c.deadline}
-                  </p>
+            {relatedLoading ? (
+              Array.from({ length: 3 }, (_, i) => (
+                <div key={`cs-${i}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-36" />
+                  </div>
+                  <Skeleton className="h-5 w-16" />
                 </div>
-                <span className="num text-sm font-semibold">{money(c.budget, c.currency)}</span>
-                <StatusBadge value={c.status} />
-              </Link>
-            ))}
+              ))
+            ) : (
+              <>
+                {bizCampaigns.length === 0 && (
+                  <p className="p-4 text-sm text-muted-foreground">No campaigns yet.</p>
+                )}
+                {bizCampaigns.map((c) => (
+                  <Link
+                    key={c.id}
+                    to="/campaigns/$id"
+                    params={{ id: c.id }}
+                    className="flex flex-wrap items-center gap-2 px-4 py-2.5 hover:bg-muted/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{c.title}</p>
+                      <p className="num text-xs text-muted-foreground">
+                        {c.category} · {c.creators} creators · due {c.deadline}
+                      </p>
+                    </div>
+                    <span className="num text-sm font-semibold">{money(c.budget, c.currency)}</span>
+                    <StatusBadge value={c.status} />
+                  </Link>
+                ))}
+              </>
+            )}
           </div>
         </TabsContent>
 
         <TabsContent value="requirements" className="mt-3">
           <div className="panel divide-y divide-border/70">
-            {bizRequirements.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">No requirements posted.</p>
-            )}
-            {bizRequirements.map((r) => (
-              <Link
-                key={r.id}
-                to="/requirements/$id"
-                params={{ id: r.id }}
-                className="flex flex-wrap items-center gap-2 px-4 py-2.5 hover:bg-muted/40"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{r.title}</p>
-                  <p className="num text-xs text-muted-foreground">
-                    {r.applications} applications · {r.creatorsNeeded} needed
-                  </p>
+            {relatedLoading ? (
+              Array.from({ length: 3 }, (_, i) => (
+                <div key={`rs-${i}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-36" />
+                  </div>
+                  <Skeleton className="h-5 w-16" />
                 </div>
-                <span className="num text-sm font-semibold">{money(r.budget, r.currency)}</span>
-                <StatusBadge value={r.status} />
-              </Link>
-            ))}
+              ))
+            ) : (
+              <>
+                {bizRequirements.length === 0 && (
+                  <p className="p-4 text-sm text-muted-foreground">No requirements posted.</p>
+                )}
+                {bizRequirements.map((r) => (
+                  <Link
+                    key={r.id}
+                    to="/requirements/$id"
+                    params={{ id: r.id }}
+                    className="flex flex-wrap items-center gap-2 px-4 py-2.5 hover:bg-muted/40"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{r.title}</p>
+                      <p className="num text-xs text-muted-foreground">
+                        {r.applications} applications · {r.creatorsNeeded} needed
+                      </p>
+                    </div>
+                    <span className="num text-sm font-semibold">{money(r.budget, r.currency)}</span>
+                    <StatusBadge value={r.status} />
+                  </Link>
+                ))}
+              </>
+            )}
           </div>
         </TabsContent>
 
         <TabsContent value="payments" className="mt-3">
           <div className="panel divide-y divide-border/70">
-            {bizPayments.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">No payments recorded.</p>
-            )}
-            {bizPayments.map((p) => (
-              <div key={p.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
-                <div className="min-w-0 flex-1">
-                  <p className="num truncate text-sm font-medium">{p.id}</p>
-                  <p className="num text-xs text-muted-foreground">
-                    {p.type} · {p.method} · {p.date}
-                  </p>
+            {relatedLoading ? (
+              Array.from({ length: 3 }, (_, i) => (
+                <div key={`ps-${i}`} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex-1 space-y-1.5">
+                    <Skeleton className="h-4 w-48" />
+                    <Skeleton className="h-3 w-36" />
+                  </div>
+                  <Skeleton className="h-5 w-16" />
                 </div>
-                <span className="num text-sm font-semibold">{money(p.amount, p.currency)}</span>
-                <StatusBadge value={p.status} />
-              </div>
-            ))}
+              ))
+            ) : (
+              <>
+                {bizPayments.length === 0 && (
+                  <p className="p-4 text-sm text-muted-foreground">No payments recorded.</p>
+                )}
+                {bizPayments.map((p) => (
+                  <div key={p.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="num truncate text-sm font-medium">{p.id}</p>
+                      <p className="num text-xs text-muted-foreground">
+                        {p.type} · {p.method} · {p.date}
+                      </p>
+                    </div>
+                    <span className="num text-sm font-semibold">{money(p.amount, p.currency)}</span>
+                    <StatusBadge value={p.status} />
+                  </div>
+                ))}
+              </>
+            )}
           </div>
         </TabsContent>
       </Tabs>
@@ -387,8 +462,23 @@ function BusinessDetail() {
             toast.error("Failed to update business", {
               description: err?.response?.data?.detail || err?.message,
             });
+            throw err;
           }
         }}
+      />
+
+      <ReasonDialog
+        open={statusReasonOpen}
+        onOpenChange={setStatusReasonOpen}
+        title={biz.status === "suspended" ? `Reactivate ${biz.name}?` : `Suspend ${biz.name}?`}
+        description={
+          biz.status === "suspended"
+            ? "The business regains access to campaigns and messaging."
+            : "The business loses access to campaigns and messaging until reactivated."
+        }
+        confirmLabel={biz.status === "suspended" ? "Reactivate account" : "Suspend account"}
+        destructive={biz.status !== "suspended"}
+        onConfirm={handleToggleStatus}
       />
     </div>
   );

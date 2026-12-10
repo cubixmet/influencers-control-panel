@@ -1,11 +1,19 @@
 import { createFileRoute, Link, notFound, useRouter } from "@tanstack/react-router";
-import { ArrowLeft, ExternalLink, Globe } from "lucide-react";
+import { ArrowLeft, ExternalLink, Globe, Play } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
+import { ConfirmDialog, ReasonDialog } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { compact, money } from "@/data/mock";
 import { adminApi } from "@/lib/admin-api";
@@ -44,6 +52,8 @@ export const Route = createFileRoute("/influencers/$id")({
             date:
               p.deliverable_date ||
               (p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"),
+            url: p.media_url || p.file_url || p.url || undefined,
+            thumbnail: p.thumbnail_url || p.media_url || p.file_url || p.url || undefined,
           }))
         : [];
 
@@ -155,9 +165,12 @@ export const Route = createFileRoute("/influencers/$id")({
         activity: mappedActivity,
       };
       return { influencer: mapped };
-    } catch (err) {
+    } catch (err: any) {
       console.error("Failed to load live influencer data:", err);
-      throw notFound();
+      if (err?.response?.status === 404 || err?.isNotFound) {
+        throw notFound();
+      }
+      throw err;
     }
   },
   head: ({ loaderData }) => {
@@ -180,7 +193,12 @@ export const Route = createFileRoute("/influencers/$id")({
     };
   },
   notFoundComponent: () => (
-    <div className="panel p-8 text-center text-sm font-semibold">Creator not found</div>
+    <div className="panel flex flex-col items-center gap-3 p-8 text-center">
+      <p className="text-sm font-semibold">Creator not found</p>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/influencers">Back to influencers</Link>
+      </Button>
+    </div>
   ),
   component: InfluencerDetail,
 });
@@ -199,6 +217,9 @@ function InfluencerDetail() {
   const { influencer } = Route.useLoaderData();
   const inf = influencer;
   const [isUpdating, setIsUpdating] = useState(false);
+  const [confirmVerify, setConfirmVerify] = useState(false);
+  const [reasonSuspend, setReasonSuspend] = useState(false);
+  const [previewItem, setPreviewItem] = useState<Influencer["portfolio"][number] | null>(null);
 
   const handleVerify = async () => {
     try {
@@ -210,22 +231,24 @@ function InfluencerDetail() {
       toast.error("Failed to verify creator", {
         description: err.response?.data?.detail || err.message,
       });
+      throw err;
     } finally {
       setIsUpdating(false);
     }
   };
 
-  const handleSuspend = async () => {
+  const handleSuspend = async (reason: string) => {
     try {
       setIsUpdating(true);
       const newStatus = inf.status === "suspended" ? "ACTIVE" : "SUSPENDED";
-      await adminApi.moderateInfluencer(inf.id, { status: newStatus });
+      await adminApi.moderateInfluencer(inf.id, { status: newStatus, reason });
       toast.success(`Creator status changed to ${newStatus}`);
       void router.invalidate();
     } catch (err: any) {
       toast.error("Failed to update status", {
         description: err.response?.data?.detail || err.message,
       });
+      throw err;
     } finally {
       setIsUpdating(false);
     }
@@ -233,7 +256,7 @@ function InfluencerDetail() {
 
   const handlePreviewWebsite = () => {
     if (inf.websiteUrl) {
-      window.open(inf.websiteUrl, "_blank");
+      window.open(inf.websiteUrl, "_blank", "noopener,noreferrer");
     } else {
       toast.info("No website published for this creator yet");
     }
@@ -284,7 +307,7 @@ function InfluencerDetail() {
               variant="outline"
               size="sm"
               disabled={isUpdating || inf.verification === "verified"}
-              onClick={() => void handleVerify()}
+              onClick={() => setConfirmVerify(true)}
             >
               {inf.verification === "verified" ? "Verified" : "Verify"}
             </Button>
@@ -292,7 +315,7 @@ function InfluencerDetail() {
               variant={inf.status === "suspended" ? "default" : "destructive"}
               size="sm"
               disabled={isUpdating}
-              onClick={() => void handleSuspend()}
+              onClick={() => setReasonSuspend(true)}
             >
               {inf.status === "suspended" ? "Reactivate" : "Suspend"}
             </Button>
@@ -322,7 +345,7 @@ function InfluencerDetail() {
       </div>
 
       <Tabs defaultValue="social">
-        <TabsList className="flex w-full flex-wrap justify-start">
+        <TabsList className="flex w-full flex-nowrap justify-start overflow-x-auto sm:flex-wrap">
           <TabsTrigger value="social">Social accounts ({inf.socials.length})</TabsTrigger>
           <TabsTrigger value="portfolio">Portfolio ({inf.portfolio.length})</TabsTrigger>
           <TabsTrigger value="services">Services ({inf.services.length})</TabsTrigger>
@@ -332,41 +355,62 @@ function InfluencerDetail() {
         </TabsList>
 
         <TabsContent value="social" className="mt-3">
-          <div className="panel overflow-x-auto">
+          <div className="panel overflow-hidden">
             {inf.socials.length === 0 ? (
               <div className="p-8 text-center text-sm text-muted-foreground">
                 No social media accounts linked yet.
               </div>
             ) : (
-              <table className="w-full min-w-[620px] text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-                    <th className="px-3 py-2.5">Platform</th>
-                    <th className="px-3 py-2.5">Username</th>
-                    <th className="px-3 py-2.5">Followers</th>
-                    <th className="px-3 py-2.5">Engagement</th>
-                    <th className="px-3 py-2.5">Verification</th>
-                    <th className="px-3 py-2.5">Last synced</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <>
+                <div className="divide-y divide-border/70 sm:hidden">
                   {inf.socials.map((s, idx) => (
-                    <tr
-                      key={`${s.platform}-${idx}`}
-                      className="border-b border-border/70 last:border-0"
-                    >
-                      <td className="px-3 py-2.5 font-medium">{s.platform}</td>
-                      <td className="num px-3 py-2.5 text-muted-foreground">{s.username}</td>
-                      <td className="num px-3 py-2.5 font-semibold">{compact(s.followers)}</td>
-                      <td className="num px-3 py-2.5">{s.engagement}%</td>
-                      <td className="px-3 py-2.5">
+                    <div key={`m-${s.platform}-${idx}`} className="flex flex-col gap-1.5 p-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold">{s.platform}</span>
                         <StatusBadge value={s.verified ? "verified" : "unverified"} />
-                      </td>
-                      <td className="num px-3 py-2.5 text-muted-foreground">{s.lastSynced}</td>
-                    </tr>
+                      </div>
+                      <p className="num text-xs text-muted-foreground">{s.username}</p>
+                      <div className="num flex items-center justify-between text-xs">
+                        <span>
+                          <strong>{compact(s.followers)}</strong> followers · {s.engagement}% eng.
+                        </span>
+                        <span className="text-muted-foreground">Synced {s.lastSynced}</span>
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+                <div className="hidden overflow-x-auto sm:block">
+                  <table className="w-full min-w-[620px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <th className="px-3 py-2.5">Platform</th>
+                        <th className="px-3 py-2.5">Username</th>
+                        <th className="px-3 py-2.5">Followers</th>
+                        <th className="px-3 py-2.5">Engagement</th>
+                        <th className="px-3 py-2.5">Verification</th>
+                        <th className="px-3 py-2.5">Last synced</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {inf.socials.map((s, idx) => (
+                        <tr
+                          key={`${s.platform}-${idx}`}
+                          className="border-b border-border/70 last:border-0"
+                        >
+                          <td className="px-3 py-2.5 font-medium">{s.platform}</td>
+                          <td className="num px-3 py-2.5 text-muted-foreground">{s.username}</td>
+                          <td className="num px-3 py-2.5 font-semibold">{compact(s.followers)}</td>
+                          <td className="num px-3 py-2.5">{s.engagement}%</td>
+                          <td className="px-3 py-2.5">
+                            <StatusBadge value={s.verified ? "verified" : "unverified"} />
+                          </td>
+                          <td className="num px-3 py-2.5 text-muted-foreground">{s.lastSynced}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </div>
         </TabsContent>
@@ -379,15 +423,32 @@ function InfluencerDetail() {
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {inf.portfolio.map((p) => (
-                <div key={p.id} className="panel p-3">
-                  <div className="mb-2 grid h-28 place-items-center rounded-md bg-muted text-xs uppercase tracking-wide text-muted-foreground">
-                    {p.type}
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPreviewItem(p)}
+                  className="panel p-3 text-left transition-colors hover:bg-muted/30"
+                >
+                  <div className="relative mb-2 grid h-28 place-items-center overflow-hidden rounded-md bg-muted text-xs uppercase tracking-wide text-muted-foreground">
+                    {p.thumbnail && p.type !== "video" ? (
+                      <img
+                        src={p.thumbnail}
+                        alt={p.title}
+                        className="size-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <span className="flex items-center gap-1.5">
+                        {p.type === "video" && <Play className="size-4" />}
+                        {p.type}
+                      </span>
+                    )}
                   </div>
                   <p className="truncate text-sm font-medium">{p.title}</p>
                   <p className="num text-xs text-muted-foreground">
                     {p.brand} · {p.date}
                   </p>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -488,6 +549,60 @@ function InfluencerDetail() {
           )}
         </TabsContent>
       </Tabs>
+
+      <ConfirmDialog
+        open={confirmVerify}
+        onOpenChange={setConfirmVerify}
+        title={`Verify ${inf.name}?`}
+        description="This grants the verified creator badge on Influencers.com."
+        confirmLabel="Approve verification"
+        destructive={false}
+        onConfirm={handleVerify}
+      />
+
+      <ReasonDialog
+        open={reasonSuspend}
+        onOpenChange={setReasonSuspend}
+        title={inf.status === "suspended" ? `Reactivate ${inf.name}?` : `Suspend ${inf.name}?`}
+        description={
+          inf.status === "suspended"
+            ? "The creator will regain access to campaigns and profile features."
+            : "The creator will lose access to campaigns and messaging until reactivated."
+        }
+        confirmLabel={inf.status === "suspended" ? "Reactivate account" : "Suspend account"}
+        destructive={inf.status !== "suspended"}
+        onConfirm={handleSuspend}
+      />
+
+      <Dialog open={Boolean(previewItem)} onOpenChange={(o) => !o && setPreviewItem(null)}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{previewItem?.title}</DialogTitle>
+            <DialogDescription>
+              {previewItem?.brand} · {previewItem?.date}
+            </DialogDescription>
+          </DialogHeader>
+          {previewItem?.url ? (
+            previewItem.type === "video" ? (
+              <video
+                src={previewItem.url}
+                controls
+                className="max-h-[60vh] w-full rounded-md bg-black"
+              />
+            ) : (
+              <img
+                src={previewItem.url}
+                alt={previewItem.title}
+                className="max-h-[60vh] w-full rounded-md object-contain"
+              />
+            )
+          ) : (
+            <div className="grid h-40 place-items-center rounded-md bg-muted text-xs uppercase text-muted-foreground">
+              No media preview URL available ({previewItem?.type})
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

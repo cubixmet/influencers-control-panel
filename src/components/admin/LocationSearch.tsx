@@ -88,7 +88,7 @@ export function LocationSearch({
       <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm">
         <MapPin className="size-4 shrink-0 text-primary" />
         <span className="flex-1 truncate">{value.label}</span>
-        <button aria-label="Clear location" onClick={() => onChange(null)}>
+        <button type="button" aria-label="Clear location" onClick={() => onChange(null)}>
           <X className="size-4 text-muted-foreground" />
         </button>
       </div>
@@ -113,6 +113,7 @@ export function LocationSearch({
         <div className="absolute z-[1000] mt-1 w-full overflow-hidden rounded-md border border-border bg-popover shadow-lg">
           {results.slice(0, 8).map((r) => (
             <button
+              type="button"
               key={`${r.label}-${r.lat}`}
               className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
               onMouseDown={(e) => e.preventDefault()}

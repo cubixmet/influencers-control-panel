@@ -1,14 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, Plus } from "lucide-react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/admin/PageHeader";
+import { EmptyState, PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import {
   Dialog,
@@ -41,12 +42,16 @@ export const Route = createFileRoute("/categories")({
 
 function CategoriesPage() {
   const [items, setItems] = useState<Category[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
 
   const loadCategories = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       const res = await adminApi.getCategories();
       const list = res?.results || (Array.isArray(res) ? res : []);
@@ -62,9 +67,11 @@ function CategoriesPage() {
       }));
       setItems(mapped);
     } catch (err: any) {
-      toast.error("Failed to load categories", {
-        description: err?.response?.data?.detail || err?.message,
-      });
+      const msg = err?.response?.data?.detail || err?.message || "Failed to load categories";
+      setError(msg);
+      toast.error("Failed to load categories", { description: msg });
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -167,63 +174,112 @@ function CategoriesPage() {
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        {items.map((c, i) => (
-          <div key={c.id} className="panel flex items-center gap-3 p-3">
-            <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-xs font-bold text-muted-foreground">
-              {c.order}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{c.name}</p>
-              <p className="num text-xs text-muted-foreground">{c.creators} creators</p>
+      {error && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadCategories()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }, (_, i) => (
+            <div key={`csk-${i}`} className="panel flex items-center gap-3 p-3">
+              <Skeleton className="size-8 rounded-lg" />
+              <div className="flex-1 space-y-1.5">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-3 w-20" />
+              </div>
+              <Skeleton className="h-6 w-14" />
             </div>
-            <StatusBadge value={c.status} />
-            <div className="flex flex-col">
+          ))}
+        </div>
+      ) : items.length === 0 && !error ? (
+        <div className="panel">
+          <EmptyState
+            title="No categories yet"
+            description="Create creator categories to drive discovery and campaign matching."
+            action={
               <Button
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                disabled={i === 0}
-                onClick={() => void move(i, -1)}
-                aria-label="Move up"
-              >
-                <ArrowUp className="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-6"
-                disabled={i === items.length - 1}
-                onClick={() => void move(i, 1)}
-                aria-label="Move down"
-              >
-                <ArrowDown className="size-3.5" />
-              </Button>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <Switch
-                checked={c.status === "active"}
-                onCheckedChange={() => void toggle(c)}
-                aria-label="Enabled"
-              />
-              <Button
-                variant="link"
                 size="sm"
-                className="h-auto p-0 text-xs"
                 onClick={() => {
-                  setEditing(c);
-                  setName(c.name);
+                  setEditing(null);
+                  setName("");
                   setOpen(true);
                 }}
               >
-                Edit
+                <Plus className="size-4" /> Add Category
               </Button>
+            }
+          />
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {items.map((c, i) => (
+            <div key={c.id} className="panel flex items-center gap-3 p-3">
+              <span className="num grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-xs font-bold text-muted-foreground">
+                {c.order}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{c.name}</p>
+                <p className="num text-xs text-muted-foreground">{c.creators} creators</p>
+              </div>
+              <StatusBadge value={c.status} />
+              <div className="flex flex-col gap-0.5">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  disabled={i === 0}
+                  onClick={() => void move(i, -1)}
+                  aria-label={`Move ${c.name} up`}
+                >
+                  <ArrowUp className="size-4" />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  disabled={i === items.length - 1}
+                  onClick={() => void move(i, 1)}
+                  aria-label={`Move ${c.name} down`}
+                >
+                  <ArrowDown className="size-4" />
+                </Button>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <Switch
+                  checked={c.status === "active"}
+                  onCheckedChange={() => void toggle(c)}
+                  aria-label={`Enable ${c.name}`}
+                />
+                <Button
+                  variant="link"
+                  size="sm"
+                  className="h-auto p-0 text-xs"
+                  onClick={() => {
+                    setEditing(c);
+                    setName(c.name);
+                    setOpen(true);
+                  }}
+                >
+                  Edit
+                </Button>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(o) => !saving && setOpen(o)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{editing ? "Edit category" : "Add category"}</DialogTitle>
@@ -231,20 +287,38 @@ function CategoriesPage() {
               Categories drive creator discovery, filters and campaign matching.
             </DialogDescription>
           </DialogHeader>
-          <div className="grid gap-1.5">
-            <Label htmlFor="catname">Category name</Label>
-            <Input
-              id="catname"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Street Food"
-            />
-          </div>
-          <DialogFooter>
-            <Button disabled={saving || !name.trim()} onClick={() => void save()}>
-              {saving ? "Saving..." : editing ? "Save changes" : "Add category"}
-            </Button>
-          </DialogFooter>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+            className="flex flex-col gap-4"
+          >
+            <div className="grid gap-1.5">
+              <Label htmlFor="catname">
+                Category name <span className="text-destructive">*</span>
+              </Label>
+              <Input
+                id="catname"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Street Food"
+              />
+            </div>
+            <DialogFooter className="gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving}
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={saving || !name.trim()}>
+                {saving ? "Saving…" : editing ? "Save changes" : "Add category"}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

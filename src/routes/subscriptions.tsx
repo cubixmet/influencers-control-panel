@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, CreditCard, Plus, Users, Wallet } from "lucide-react";
+import { AlertCircle, Check, CreditCard, Plus, Users, Wallet } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -10,6 +10,7 @@ import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -79,13 +80,28 @@ function mapPlanFromApi(p: any): Plan {
 
 function PlanGrid({
   items,
+  loading,
   onToggle,
   onEdit,
 }: {
   items: Plan[];
+  loading: boolean;
   onToggle: (id: string) => void;
   onEdit: (p: Plan) => void;
 }) {
+  if (loading) {
+    return (
+      <div className="grid gap-3 lg:grid-cols-3">
+        {Array.from({ length: 3 }, (_, i) => (
+          <div key={`psk-${i}`} className="panel space-y-3 p-4">
+            <Skeleton className="h-5 w-32" />
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-20 w-full" />
+          </div>
+        ))}
+      </div>
+    );
+  }
   if (items.length === 0) {
     return (
       <div className="panel col-span-3 p-8 text-center text-sm text-muted-foreground">
@@ -137,7 +153,7 @@ function PlanGrid({
             <Switch
               checked={p.status === "active"}
               onCheckedChange={() => onToggle(p.id)}
-              aria-label="Plan enabled"
+              aria-label={`Enable ${p.name}`}
             />
           </div>
         </div>
@@ -148,6 +164,8 @@ function PlanGrid({
 
 function SubscriptionsPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<Plan | null>(null);
   const [creatingOpen, setCreatingOpen] = useState(false);
 
@@ -172,6 +190,8 @@ function SubscriptionsPage() {
   };
 
   const loadPlans = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getBillingPlans()
       .then((res: any) => {
@@ -179,10 +199,12 @@ function SubscriptionsPage() {
         setPlans(list.map(mapPlanFromApi));
       })
       .catch((err: any) => {
-        toast.error("Failed to load subscription plans", {
-          description: err?.response?.data?.detail || err?.message,
-        });
-      });
+        const msg =
+          err?.response?.data?.detail || err?.message || "Failed to load subscription plans";
+        setError(msg);
+        toast.error("Failed to load subscription plans", { description: msg });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -207,6 +229,14 @@ function SubscriptionsPage() {
 
   const mrr = plans.reduce((a, p) => a + p.monthlyRevenue, 0);
   const paidUsers = plans.filter((p) => p.price > 0).reduce((a, p) => a + p.activeUsers, 0);
+  const editPriceErr =
+    editPrice.trim() === "" || Number.isNaN(Number(editPrice)) || Number(editPrice) < 0
+      ? "Enter a valid non-negative price"
+      : null;
+  const newPriceErr =
+    newPrice.trim() === "" || Number.isNaN(Number(newPrice)) || Number(newPrice) < 0
+      ? "Enter a valid non-negative price"
+      : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -220,15 +250,37 @@ function SubscriptionsPage() {
         }
       />
 
+      {error && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadPlans}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="MRR" value={money(mrr)} icon={Wallet} />
-        <StatCard label="Paid accounts" value={paidUsers.toLocaleString("en-IN")} icon={Users} />
+        <StatCard loading={loading} label="MRR" value={money(mrr)} icon={Wallet} />
         <StatCard
+          loading={loading}
+          label="Paid accounts"
+          value={paidUsers.toLocaleString("en-IN")}
+          icon={Users}
+        />
+        <StatCard
+          loading={loading}
           label="Plans live"
           value={String(plans.filter((p) => p.status === "active").length)}
           icon={CreditCard}
         />
         <StatCard
+          loading={loading}
           label="ARPU"
           value={money(Math.round(mrr / Math.max(1, paidUsers)))}
           icon={Wallet}
@@ -242,6 +294,7 @@ function SubscriptionsPage() {
         </TabsList>
         <TabsContent value="Influencer" className="mt-3">
           <PlanGrid
+            loading={loading}
             items={plans.filter((p) => p.audience === "Influencer")}
             onToggle={(id) => void toggle(id)}
             onEdit={openEditor}
@@ -249,6 +302,7 @@ function SubscriptionsPage() {
         </TabsContent>
         <TabsContent value="Business" className="mt-3">
           <PlanGrid
+            loading={loading}
             items={plans.filter((p) => p.audience === "Business")}
             onToggle={(id) => void toggle(id)}
             onEdit={openEditor}
@@ -257,7 +311,7 @@ function SubscriptionsPage() {
       </Tabs>
 
       {/* Edit Existing Plan Dialog */}
-      <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && setEditing(null)}>
+      <Dialog open={Boolean(editing)} onOpenChange={(o) => !o && !editSaving && setEditing(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -281,9 +335,16 @@ function SubscriptionsPage() {
               <Input
                 id="price"
                 type="number"
+                min={0}
                 value={editPrice}
                 onChange={(e) => setEditPrice(e.target.value)}
+                aria-invalid={Boolean(editPriceErr)}
               />
+              {editPriceErr && (
+                <p className="text-xs text-destructive" role="alert">
+                  {editPriceErr}
+                </p>
+              )}
             </div>
             <div className="grid gap-1.5">
               <Label htmlFor="edit-features">Features (one per line)</Label>
@@ -295,16 +356,24 @@ function SubscriptionsPage() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
-              disabled={editSaving || !editName.trim()}
+              type="button"
+              variant="outline"
+              disabled={editSaving}
+              onClick={() => setEditing(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={editSaving || !editName.trim() || Boolean(editPriceErr)}
               onClick={async () => {
-                if (!editing) return;
+                if (!editing || editPriceErr) return;
                 const parsedFeatures = editFeatures
                   .split("\n")
                   .map((s) => s.trim())
                   .filter(Boolean);
-                const updatedPrice = Math.max(0, Number(editPrice) || 0);
+                const updatedPrice = Math.max(0, Number(editPrice));
                 const updatedName = editName.trim();
                 setEditSaving(true);
                 try {
@@ -326,14 +395,14 @@ function SubscriptionsPage() {
                 }
               }}
             >
-              {editSaving ? "Saving..." : "Save plan"}
+              {editSaving ? "Saving…" : "Save plan"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Create New Plan Dialog */}
-      <Dialog open={creatingOpen} onOpenChange={setCreatingOpen}>
+      <Dialog open={creatingOpen} onOpenChange={(o) => !createSaving && setCreatingOpen(o)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Create Subscription Plan</DialogTitle>
@@ -344,12 +413,12 @@ function SubscriptionsPage() {
           <div className="flex flex-col gap-3">
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-1.5">
-                <Label>Audience</Label>
+                <Label htmlFor="new-audience">Audience</Label>
                 <Select
                   value={newAudience}
                   onValueChange={(v) => setNewAudience(v as "Influencer" | "Business")}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="new-audience">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -363,9 +432,16 @@ function SubscriptionsPage() {
                 <Input
                   id="new-price"
                   type="number"
+                  min={0}
                   value={newPrice}
                   onChange={(e) => setNewPrice(e.target.value)}
+                  aria-invalid={Boolean(newPriceErr)}
                 />
+                {newPriceErr && (
+                  <p className="text-xs text-destructive" role="alert">
+                    {newPriceErr}
+                  </p>
+                )}
               </div>
             </div>
             <div className="grid gap-1.5">
@@ -388,16 +464,24 @@ function SubscriptionsPage() {
               />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
-              disabled={createSaving || !newName.trim()}
+              type="button"
+              variant="outline"
+              disabled={createSaving}
+              onClick={() => setCreatingOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={createSaving || !newName.trim() || Boolean(newPriceErr)}
               onClick={async () => {
-                if (!newName.trim()) return;
+                if (!newName.trim() || newPriceErr) return;
                 const featuresArr = newFeatures
                   .split("\n")
                   .map((s) => s.trim())
                   .filter(Boolean);
-                const priceNum = Math.max(0, Number(newPrice) || 0);
+                const priceNum = Math.max(0, Number(newPrice));
                 setCreateSaving(true);
                 try {
                   const res = await adminApi.createBillingPlan({
@@ -424,7 +508,7 @@ function SubscriptionsPage() {
                 }
               }}
             >
-              {createSaving ? "Creating..." : "Create plan"}
+              {createSaving ? "Creating…" : "Create plan"}
             </Button>
           </DialogFooter>
         </DialogContent>
