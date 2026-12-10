@@ -1,13 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { FormDialog, saved, type FieldDef } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { money, services as seedServices, socialPlatforms } from "@/data/mock";
+import { money } from "@/data/mock";
 import type { ServiceType } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 
@@ -31,51 +32,60 @@ export const Route = createFileRoute("/services")({
 
 function ServicesPage() {
   const [items, setItems] = useState<ServiceType[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [platformOptions, setPlatformOptions] = useState<string[]>(["Any"]);
 
-  const loadServices = () => {
+  const loadServices = useCallback(() => {
     adminApi
       .getServiceTypes()
       .then((res: any) => {
         const raw = res?.results || (Array.isArray(res) ? res : []);
-        if (raw.length > 0) {
-          const mapped: ServiceType[] = raw.map((r: any) => ({
-            id: String(r.id),
-            name: r.name,
-            platform: r.platform_name || "Any",
-            avgPrice: Number(r.avg_price) || 0,
-            creators: 0,
-            status: r.is_active === false ? "inactive" : "active",
-          }));
-          setItems(mapped);
-        } else {
-          setItems(seedServices);
-        }
+        const mapped: ServiceType[] = raw.map((r: any) => ({
+          id: String(r.id),
+          name: r.name,
+          platform: r.platform_name || "Any",
+          avgPrice: Number(r.avg_price) || 0,
+          creators: 0,
+          status: r.is_active === false ? "inactive" : "active",
+        }));
+        setItems(mapped);
       })
-      .catch(() => {
-        setItems(seedServices);
-      })
-      .finally(() => setLoading(false));
-  };
+      .catch((err: any) => {
+        toast.error("Failed to load service types", {
+          description: err?.response?.data?.detail || err?.message,
+        });
+      });
+  }, []);
 
   useEffect(() => {
     loadServices();
-  }, []);
+    adminApi
+      .getSocialPlatforms()
+      .then((res: any) => {
+        const raw = res?.results || (Array.isArray(res) ? res : []);
+        const names: string[] = raw.map((p: any) => String(p.name || "")).filter(Boolean);
+        setPlatformOptions([...Array.from(new Set(names)), "Any"]);
+      })
+      .catch(() => {});
+  }, [loadServices]);
 
   const toggle = async (id: string, currentStatus: string) => {
     const nextActive = currentStatus !== "active";
+    setItems((s) =>
+      s.map((x) => (x.id === id ? { ...x, status: nextActive ? "active" : "inactive" } : x)),
+    );
     try {
       await adminApi.updateServiceType(id, { is_active: nextActive });
+      saved(nextActive ? "Service enabled" : "Service disabled");
+    } catch (err: any) {
       setItems((s) =>
-        s.map((x) => (x.id === id ? { ...x, status: nextActive ? "active" : "inactive" } : x)),
+        s.map((x) => (x.id === id ? { ...x, status: currentStatus as ServiceType["status"] } : x)),
       );
-      saved(nextActive ? "Service enabled" : "Service disabled", id);
-    } catch {
-      setItems((s) =>
-        s.map((x) => (x.id === id ? { ...x, status: nextActive ? "active" : "inactive" } : x)),
-      );
+      toast.error("Failed to update service status", {
+        description: err?.response?.data?.detail || err?.message,
+      });
     }
   };
+
   const [editing, setEditing] = useState<ServiceType | "new" | null>(null);
   const current = editing && editing !== "new" ? editing : null;
   const fields: FieldDef[] = [
@@ -84,7 +94,7 @@ function ServicesPage() {
       name: "platform",
       label: "Parent platform",
       type: "select",
-      options: [...socialPlatforms.map((p) => p.name), "Any"],
+      options: platformOptions,
       required: true,
     },
     { name: "avgPrice", label: "Benchmark avg price", type: "number", required: true },
@@ -139,7 +149,7 @@ function ServicesPage() {
               </Button>
               <Switch
                 checked={s.status === "active"}
-                onCheckedChange={() => toggle(s.id, s.status)}
+                onCheckedChange={() => void toggle(s.id, s.status)}
                 aria-label="Enabled"
               />
             </div>
@@ -181,8 +191,8 @@ function ServicesPage() {
             loadServices();
             setEditing(null);
           } catch (err: any) {
-            const msg = err?.response?.data?.detail || "Could not save service";
-            saved("Save failed", msg);
+            const msg = err?.response?.data?.detail || err?.message || "Could not save service";
+            toast.error("Save failed", { description: msg });
           }
         }}
       />

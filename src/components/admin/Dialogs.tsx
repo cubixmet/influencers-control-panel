@@ -29,6 +29,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
+export type SelectOption = string | { value: string; label: string };
+
 export type FieldDef =
   | {
       name: string;
@@ -38,7 +40,13 @@ export type FieldDef =
       required?: boolean;
     }
   | { name: string; label: string; type: "textarea"; placeholder?: string; required?: boolean }
-  | { name: string; label: string; type: "select"; options: readonly string[]; required?: boolean }
+  | {
+      name: string;
+      label: string;
+      type: "select";
+      options: readonly SelectOption[];
+      required?: boolean;
+    }
   | { name: string; label: string; type: "switch" };
 
 export type FormValues = Record<string, string | boolean>;
@@ -81,11 +89,15 @@ function Fields({
                   <SelectValue placeholder={`Select ${f.label.toLowerCase()}`} />
                 </SelectTrigger>
                 <SelectContent className="max-h-72">
-                  {f.options.map((o) => (
-                    <SelectItem key={o} value={o}>
-                      {o}
-                    </SelectItem>
-                  ))}
+                  {f.options.map((o) => {
+                    const val = typeof o === "string" ? o : o.value;
+                    const lbl = typeof o === "string" ? o : o.label;
+                    return (
+                      <SelectItem key={val} value={val}>
+                        {lbl}
+                      </SelectItem>
+                    );
+                  })}
                 </SelectContent>
               </Select>
             ) : f.type === "textarea" ? (

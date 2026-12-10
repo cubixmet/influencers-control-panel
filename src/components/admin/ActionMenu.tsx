@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
-import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -18,12 +17,6 @@ export interface ActionItem {
   separatorBefore?: boolean;
   node?: ReactNode;
 }
-
-/** Placeholder handler for prototype-only actions. */
-export const mockAction = (label: string, subject: string) => () =>
-  toast.success(`${label} — ${subject}`, {
-    description: "Prototype action: no backend call was made.",
-  });
 
 export function ActionMenu({ items }: { items: ActionItem[] }) {
   return (

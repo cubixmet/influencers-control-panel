@@ -14,7 +14,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { SidebarInset, SidebarProvider, useSidebar } from "@/components/ui/sidebar";
-import { PUBLIC_PATHS, getSession } from "@/lib/auth";
+import { PUBLIC_PATHS } from "@/lib/auth";
 import { Toaster } from "@/components/ui/sonner";
 import { AdminSidebar } from "@/components/admin/AdminSidebar";
 import { AdminHeader } from "@/components/admin/AdminHeader";
@@ -138,7 +138,7 @@ function useStaffGuard(isPublic: boolean) {
     if (authService.isAuthenticated()) {
       setOk(true);
     } else {
-      authService.LogOut();
+      void authService.LogOut({ skipApi: true });
       void navigate({ to: "/login", replace: true });
     }
   }, [isPublic, navigate]);

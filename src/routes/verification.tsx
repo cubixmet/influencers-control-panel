@@ -7,7 +7,6 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { verifications as seed } from "@/data/mock";
 import type { VerificationItem } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 
@@ -89,16 +88,16 @@ function Queue({
 }
 
 function VerificationPage() {
-  const [items, setItems] = useState<VerificationItem[]>(seed);
+  const [items, setItems] = useState<VerificationItem[]>([]);
 
   const loadQueue = async () => {
     try {
       const res = await adminApi.getVerificationQueue();
-      if (Array.isArray(res) && res.length > 0) {
-        setItems(res as VerificationItem[]);
-      }
-    } catch (err) {
-      console.warn("Could not load live verification queue, showing initial queue:", err);
+      setItems(Array.isArray(res) ? (res as VerificationItem[]) : []);
+    } catch (err: any) {
+      toast.error("Failed to load verification queue", {
+        description: err?.response?.data?.detail || err?.message,
+      });
     }
   };
 

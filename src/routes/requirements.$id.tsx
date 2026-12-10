@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, EyeOff, Lock, Star, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
 import { ReasonDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
-import { compact, getRequirement, money, requirementBrief } from "@/data/mock";
+import { compact, money, requirementBrief } from "@/data/mock";
 import type { Requirement } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 
@@ -33,11 +34,8 @@ export const Route = createFileRoute("/requirements/$id")({
       }
     } catch (err) {
       console.error("Failed to load live requirement:", err);
-      // fallback to mock
     }
-    const requirement = getRequirement(params.id);
-    if (!requirement) throw notFound();
-    return { requirement };
+    throw notFound();
   },
   head: ({ loaderData }) => {
     if (!loaderData)
@@ -73,11 +71,13 @@ function RequirementDetail() {
   const act = async (s: Requirement["status"], label: string) => {
     try {
       await adminApi.moderateRequirement(requirement.id, { status: s.toUpperCase() });
-    } catch {
-      // fallback handled gracefully
+      setStatus(s);
+      saved(label, requirement.title);
+    } catch (err: any) {
+      toast.error("Failed to update requirement", {
+        description: err?.response?.data?.detail || err?.message,
+      });
     }
-    setStatus(s);
-    saved(label, requirement.title);
   };
 
   return (
@@ -190,11 +190,13 @@ function RequirementDetail() {
         onConfirm={async () => {
           try {
             await adminApi.moderateRequirement(requirement.id, { status: "CLOSED" });
-          } catch {
-            // fallback handled gracefully
+            saved("Requirement removed", requirement.title);
+            void navigate({ to: "/requirements" });
+          } catch (err: any) {
+            toast.error("Failed to remove requirement", {
+              description: err?.response?.data?.detail || err?.message,
+            });
           }
-          saved("Requirement removed", requirement.title);
-          void navigate({ to: "/requirements" });
         }}
       />
     </div>

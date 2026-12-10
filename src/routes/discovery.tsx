@@ -129,34 +129,31 @@ function DiscoveryPage() {
             name: item.name || item.display_name || item.handle || "Creator",
             avatar: item.avatar || item.photo_url || "",
             categories:
-              Array.isArray(item.categories) && item.categories.length > 0
-                ? item.categories
-                : ["General"],
+              Array.isArray(item.categories) && item.categories.length > 0 ? item.categories : [],
             location: {
-              city: item.location?.city || item.primary_city || "Mumbai",
-              country: item.location?.country || "India",
-              countryCode: item.location?.countryCode || "IN",
-              lat: typeof item.location?.lat === "number" ? item.location.lat : 19.076,
-              lng: typeof item.location?.lng === "number" ? item.location.lng : 72.8777,
+              city: item.location?.city || item.primary_city || "—",
+              country: item.location?.country || "—",
+              countryCode: item.location?.countryCode || "",
+              lat: typeof item.location?.lat === "number" ? item.location.lat : 0,
+              lng: typeof item.location?.lng === "number" ? item.location.lng : 0,
               currency: item.location?.currency || "INR",
-              languages: item.location?.languages || ["English"],
+              languages: Array.isArray(item.location?.languages) ? item.location.languages : [],
               district: item.location?.district || "",
               region: item.location?.region || "",
             },
             serviceLocations:
               Array.isArray(item.serviceLocations) && item.serviceLocations.length > 0
                 ? item.serviceLocations
-                : ["Worldwide"],
+                : [],
             languages:
               Array.isArray(item.languages) && item.languages.length > 0
                 ? item.languages
-                : ["English"],
-            platforms:
-              Array.isArray(item.platforms) && item.platforms.length > 0
-                ? item.platforms
-                : ["Instagram"],
+                : Array.isArray(item.location?.languages)
+                  ? item.location.languages
+                  : [],
+            platforms: Array.isArray(item.platforms) ? item.platforms : [],
             followers: item.followers || 0,
-            engagement: typeof item.engagement === "number" ? item.engagement : 3.5,
+            engagement: typeof item.engagement === "number" ? item.engagement : 0,
             verification: (item.verification || "unverified").toLowerCase(),
           }));
           setInfluencersList(list);

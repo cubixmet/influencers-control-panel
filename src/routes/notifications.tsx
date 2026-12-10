@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { Send } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
@@ -78,25 +79,32 @@ function NotificationsPage() {
   const [message, setMessage] = useState("");
   const [audience, setAudience] = useState<string>(AUDIENCES[0]!);
   const [schedule, setSchedule] = useState("");
+  const [sending, setSending] = useState(false);
 
   const loadNotifications = () => {
     adminApi
       .getNotifications()
       .then((res: any) => {
         const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((n: any) => ({
-          id: n.id,
+        const mapped: NotificationItem[] = list.map((n: any) => ({
+          id: String(n.id),
           title: n.title,
           message: n.message,
           audience: n.audience || "All users",
-          schedule: n.created_at ? new Date(n.created_at).toLocaleDateString() : "Now",
+          schedule: n.scheduled_at
+            ? new Date(n.scheduled_at).toLocaleDateString()
+            : n.created_at
+              ? new Date(n.created_at).toLocaleDateString()
+              : "Now",
           status: (n.status || "sent").toLowerCase() as NotificationItem["status"],
           kind: (n.kind || "system").toLowerCase() as NotificationItem["kind"],
         }));
         setNotifsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load notifications:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load notifications", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
   };
 
@@ -106,15 +114,17 @@ function NotificationsPage() {
 
   const send = async () => {
     if (!title.trim() || !message.trim()) {
-      saved("Validation", "Both title and message are required.");
+      toast.error("Both title and message are required.");
       return;
     }
+    setSending(true);
     try {
       await adminApi.createNotification({
         title: title.trim(),
         message: message.trim(),
         audience,
         kind: "SYSTEM",
+        ...(schedule ? { scheduled_at: new Date(`${schedule}T09:00:00`).toISOString() } : {}),
       });
       saved(schedule ? "Announcement scheduled" : "Announcement sent", `${title} → ${audience}`);
       setTitle("");
@@ -122,8 +132,10 @@ function NotificationsPage() {
       setSchedule("");
       loadNotifications();
     } catch (err: any) {
-      const msg = err?.response?.data?.detail || "Could not dispatch announcement";
-      saved("Dispatch failed", msg);
+      const msg = err?.response?.data?.detail || err?.message || "Could not dispatch announcement";
+      toast.error("Dispatch failed", { description: msg });
+    } finally {
+      setSending(false);
     }
   };
 
@@ -200,8 +212,9 @@ function NotificationsPage() {
                 onChange={(e) => setSchedule(e.target.value)}
               />
             </div>
-            <Button onClick={send} className="gap-1.5">
-              <Send className="size-4" /> {schedule ? "Schedule announcement" : "Send now"}
+            <Button disabled={sending} onClick={() => void send()} className="gap-1.5">
+              <Send className="size-4" />{" "}
+              {sending ? "Sending..." : schedule ? "Schedule announcement" : "Send now"}
             </Button>
           </div>
         </div>

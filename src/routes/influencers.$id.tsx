@@ -3,29 +3,29 @@ import { ArrowLeft, ExternalLink, Globe } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { compact, getInfluencer, money } from "@/data/mock";
+import { compact, money } from "@/data/mock";
 import { adminApi } from "@/lib/admin-api";
+import { getPublicPortfolioUrl } from "@/lib/api-client";
 import type { Influencer } from "@/data/types";
 
 export const Route = createFileRoute("/influencers/$id")({
   loader: async ({ params }) => {
     try {
       const res = await adminApi.getInfluencerDetail(params.id);
-      if (!res) throw notFound();
+      if (!res || !res.id) throw notFound();
 
       const mappedSocials = Array.isArray(res.socials)
         ? res.socials.map((s: any) => ({
-            platform: s.platform_name || s.platform_slug || s.platform?.name || "Instagram",
+            platform: s.platform_name || s.platform_slug || s.platform?.name || "Social",
             username: s.username
               ? s.username.startsWith("@")
                 ? s.username
                 : `@${s.username}`
-              : "@creator",
+              : "—",
             followers: Number(s.followers_count || 0),
             engagement: Number(s.engagement_rate || 0),
             verified: Boolean(s.is_verified),
@@ -43,7 +43,7 @@ export const Route = createFileRoute("/influencers/$id")({
             type: (p.media_type || p.format_tag || "image") as "image" | "video",
             date:
               p.deliverable_date ||
-              (p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recent"),
+              (p.created_at ? new Date(p.created_at).toLocaleDateString() : "—"),
           }))
         : [];
 
@@ -60,26 +60,33 @@ export const Route = createFileRoute("/influencers/$id")({
             ),
             turnaround: s.turnaround_days
               ? `${s.turnaround_days} days`
-              : s.deliverables_spec || "3-5 days",
+              : s.deliverables_spec || "—",
           }))
         : [];
 
       const mappedActivity = Array.isArray(res.activity)
         ? res.activity.map((a: any) => ({
-            date: a.created_at ? new Date(a.created_at).toLocaleString() : "Recent",
+            date: a.created_at ? new Date(a.created_at).toLocaleString() : "—",
             text: a.action
-              ? `${a.action.replace(/_/g, " ")} (${a.actor_email || "System"})`
+              ? `${a.action.replace(/_/g, " ")} (${a.admin_email || a.actor_email || "System"})`
               : a.text || "Event logged",
           }))
         : [];
 
-      const totalFollowers =
+      const totalFollowers = mappedSocials.reduce(
+        (acc: number, curr: { followers: number }) => acc + curr.followers,
+        0,
+      );
+
+      const avgEngagement =
         mappedSocials.length > 0
-          ? mappedSocials.reduce(
-              (acc: number, curr: { followers: number }) => acc + curr.followers,
-              0,
-            )
-          : Number(res.views_count || 0);
+          ? mappedSocials.reduce((a: number, b: { engagement: number }) => a + b.engagement, 0) /
+            mappedSocials.length
+          : 0;
+
+      const locDetails = res.primary_location_details;
+      const countryCode = locDetails?.country_code || "";
+      const countryName = countryCode === "IN" ? "India" : countryCode || "—";
 
       const mapped: Influencer = {
         id: String(res.id),
@@ -91,48 +98,36 @@ export const Route = createFileRoute("/influencers/$id")({
           ? res.categories.map((c: any) =>
               typeof c === "string" ? c : c.category?.name || c.name || "General",
             )
-          : ["Creator"],
+          : [],
         languages: Array.isArray(res.languages)
-          ? res.languages.map((l: any) =>
-              typeof l === "string"
-                ? l
-                : l.language_name || l.language?.name || l.name || l.language_code || "English",
-            )
-          : ["English"],
+          ? res.languages
+              .map((l: any) =>
+                typeof l === "string"
+                  ? l
+                  : l.language_name || l.language?.name || l.name || l.language_code || "",
+              )
+              .filter(Boolean)
+          : [],
         location: {
-          city:
-            res.primary_location_details?.name ||
-            res.primary_location?.name ||
-            res.location_text ||
-            res.primary_city ||
-            "Kochi",
+          city: locDetails?.name || res.primary_location?.name || res.location_text || "—",
           district: "",
           region: "",
-          country: res.primary_location_details?.country_code || "India",
-          countryCode: res.primary_location_details?.country_code || "IN",
-          lat: res.primary_location_details?.latitude
-            ? Number(res.primary_location_details.latitude)
-            : 9.9312,
-          lng: res.primary_location_details?.longitude
-            ? Number(res.primary_location_details.longitude)
-            : 76.2673,
+          country: countryName,
+          countryCode,
+          lat: locDetails?.latitude ? Number(locDetails.latitude) : 0,
+          lng: locDetails?.longitude ? Number(locDetails.longitude) : 0,
           currency: res.currency || "INR",
-          languages: ["English"],
+          languages: [],
         },
-        serviceLocations: ["Worldwide"],
-        travelAvailable: res.travel_available ?? true,
-        remoteAvailable: res.remote_available ?? true,
+        serviceLocations: Array.isArray(res.service_areas)
+          ? res.service_areas.map((sa: any) => sa.location_name || sa.name).filter(Boolean)
+          : [],
+        travelAvailable: Boolean(res.travel_available),
+        remoteAvailable: Boolean(res.remote_available),
         currency: res.currency || "INR",
         followers: totalFollowers,
-        engagement:
-          mappedSocials.length > 0
-            ? mappedSocials.reduce((a: number, b: { engagement: number }) => a + b.engagement, 0) /
-              mappedSocials.length
-            : 3.8,
-        platforms:
-          mappedSocials.length > 0
-            ? Array.from(new Set(mappedSocials.map((s: { platform: string }) => s.platform)))
-            : ["Instagram"],
+        engagement: avgEngagement,
+        platforms: Array.from(new Set(mappedSocials.map((s: { platform: string }) => s.platform))),
         socials: mappedSocials,
         portfolio: mappedPortfolio,
         services: mappedServices,
@@ -141,31 +136,28 @@ export const Route = createFileRoute("/influencers/$id")({
           : "unverified") as Influencer["verification"],
         status: (res.status ? res.status.toLowerCase() : "active") as Influencer["status"],
         websiteStatus: res.website?.is_published ? "published" : res.website ? "draft" : "none",
-        websiteUrl: res.website?.subdomain
-          ? `http://${res.website.subdomain}.${(import.meta.env as Record<string, string | undefined>)['VITE_PUBLIC_DOMAIN'] || "localhost:8082"}`
-          : res.website?.custom_domain || undefined,
+        websiteUrl:
+          getPublicPortfolioUrl(res.website?.subdomain) || res.website?.custom_domain || undefined,
         websiteTemplate: res.website?.template || res.website?.theme || "Standard",
         websiteVisits: res.website?.visitors_count || res.website?.page_views || 0,
         websitePublished: res.website?.published_at
           ? new Date(res.website.published_at).toLocaleDateString()
           : undefined,
-        subscription: "Influencer Free",
+        subscription: res.subscription || "—",
         joined: res.account?.created_at
           ? new Date(res.account.created_at).toLocaleDateString()
           : res.created_at
             ? new Date(res.created_at).toLocaleDateString()
-            : "Recent",
+            : "—",
         lastLogin: res.account?.last_login
           ? new Date(res.account.last_login).toLocaleDateString()
           : "Never",
         activity: mappedActivity,
       };
-      return { influencer: mapped as Influencer };
+      return { influencer: mapped };
     } catch (err) {
       console.error("Failed to load live influencer data:", err);
-      const fallback = getInfluencer(params.id);
-      if (!fallback) throw notFound();
-      return { influencer: fallback as Influencer };
+      throw notFound();
     }
   },
   head: ({ loaderData }) => {
@@ -187,6 +179,9 @@ export const Route = createFileRoute("/influencers/$id")({
       ],
     };
   },
+  notFoundComponent: () => (
+    <div className="panel p-8 text-center text-sm font-semibold">Creator not found</div>
+  ),
   component: InfluencerDetail,
 });
 
@@ -202,7 +197,7 @@ function Field({ label, value }: { label: string; value: React.ReactNode }) {
 function InfluencerDetail() {
   const router = useRouter();
   const { influencer } = Route.useLoaderData();
-  const inf = influencer as Influencer;
+  const inf = influencer;
   const [isUpdating, setIsUpdating] = useState(false);
 
   const handleVerify = async () => {
@@ -210,7 +205,7 @@ function InfluencerDetail() {
       setIsUpdating(true);
       await adminApi.moderateInfluencer(inf.id, { verification_status: "VERIFIED" });
       toast.success(`Verification approved for ${inf.name}`);
-      router.invalidate();
+      void router.invalidate();
     } catch (err: any) {
       toast.error("Failed to verify creator", {
         description: err.response?.data?.detail || err.message,
@@ -226,7 +221,7 @@ function InfluencerDetail() {
       const newStatus = inf.status === "suspended" ? "ACTIVE" : "SUSPENDED";
       await adminApi.moderateInfluencer(inf.id, { status: newStatus });
       toast.success(`Creator status changed to ${newStatus}`);
-      router.invalidate();
+      void router.invalidate();
     } catch (err: any) {
       toast.error("Failed to update status", {
         description: err.response?.data?.detail || err.message,
@@ -289,7 +284,7 @@ function InfluencerDetail() {
               variant="outline"
               size="sm"
               disabled={isUpdating || inf.verification === "verified"}
-              onClick={handleVerify}
+              onClick={() => void handleVerify()}
             >
               {inf.verification === "verified" ? "Verified" : "Verify"}
             </Button>
@@ -297,7 +292,7 @@ function InfluencerDetail() {
               variant={inf.status === "suspended" ? "default" : "destructive"}
               size="sm"
               disabled={isUpdating}
-              onClick={handleSuspend}
+              onClick={() => void handleSuspend()}
             >
               {inf.status === "suspended" ? "Reactivate" : "Suspend"}
             </Button>
@@ -311,7 +306,9 @@ function InfluencerDetail() {
           </div>
           <div>
             <p className="text-[11px] uppercase text-muted-foreground">Engagement</p>
-            <p className="num text-lg font-bold">{inf.engagement.toFixed(1)}%</p>
+            <p className="num text-lg font-bold">
+              {inf.socials.length > 0 ? `${inf.engagement.toFixed(1)}%` : "—"}
+            </p>
           </div>
           <div>
             <p className="text-[11px] uppercase text-muted-foreground">Platforms</p>
@@ -426,20 +423,22 @@ function InfluencerDetail() {
               <>
                 <div className="flex flex-wrap items-center gap-2">
                   <Globe className="size-4 text-primary" />
-                  <span className="num text-sm font-semibold">{inf.websiteUrl}</span>
+                  <span className="num text-sm font-semibold">{inf.websiteUrl || "—"}</span>
                   <StatusBadge value={inf.websiteStatus} />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="ml-auto gap-1.5"
-                    onClick={handlePreviewWebsite}
-                  >
-                    Preview <ExternalLink className="size-3.5" />
-                  </Button>
+                  {inf.websiteUrl && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="ml-auto gap-1.5"
+                      onClick={handlePreviewWebsite}
+                    >
+                      Preview <ExternalLink className="size-3.5" />
+                    </Button>
+                  )}
                 </div>
                 <div className="mt-3">
                   <Field label="Template" value={inf.websiteTemplate} />
-                  <Field label="Domain" value={inf.websiteUrl} />
+                  <Field label="Domain" value={inf.websiteUrl || "—"} />
                   <Field label="Visits (30 days)" value={compact(inf.websiteVisits ?? 0)} />
                   <Field label="Published" value={inf.websitePublished || "Active"} />
                 </div>
@@ -457,14 +456,16 @@ function InfluencerDetail() {
             <Field label="Verification" value={<StatusBadge value={inf.verification} />} />
             <Field
               label="Location"
-              value={[
-                inf.location.city,
-                inf.location.district,
-                inf.location.region,
-                inf.location.country,
-              ]
-                .filter(Boolean)
-                .join(", ")}
+              value={
+                [
+                  inf.location.city,
+                  inf.location.district,
+                  inf.location.region,
+                  inf.location.country,
+                ]
+                  .filter((x) => x && x !== "—")
+                  .join(", ") || "—"
+              }
             />
           </div>
         </TabsContent>

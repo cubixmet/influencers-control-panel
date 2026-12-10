@@ -1,12 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { UserPlus } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { UserAvatar } from "@/components/admin/UserAvatar";
 import { FormDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
-import { permissionMatrix, roles } from "@/data/mock";
 import { cn } from "@/lib/utils";
 import { adminApi } from "@/lib/admin-api";
 
@@ -37,10 +37,26 @@ const TONE: Record<string, string> = {
   None: "bg-destructive/8 text-destructive",
 };
 
+interface RolePermissionItem {
+  id: string;
+  module: string;
+  access_level: string;
+}
+
+interface RoleTemplate {
+  id: string;
+  name: string;
+  slug: string;
+  description?: string;
+  permissions: RolePermissionItem[];
+}
+
 type Staff = {
+  id: string;
   name: string;
   email: string;
   role: string;
+  roleTemplateId: string;
   lastActive: string;
   active: boolean;
 };
@@ -52,30 +68,62 @@ type PendingInvite = {
   expiresAt: string;
 };
 
+function formatLevel(raw?: string): string {
+  if (!raw) return "None";
+  const lower = raw.toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function formatModule(raw: string): string {
+  return raw
+    .replace(/_/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
 function RolesPage() {
+  const [roleTemplates, setRoleTemplates] = useState<RoleTemplate[]>([]);
   const [staff, setStaff] = useState<Staff[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [inviting, setInviting] = useState(false);
   const [editing, setEditing] = useState<Staff | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
-      const [staffRes, invitesRes] = await Promise.allSettled([
+      const [templatesRes, staffRes, invitesRes] = await Promise.allSettled([
+        adminApi.getRoleTemplates(),
         adminApi.getStaff(),
         adminApi.getStaffInvitations(),
       ]);
 
+      if (templatesRes.status === "fulfilled") {
+        const list = Array.isArray(templatesRes.value)
+          ? templatesRes.value
+          : templatesRes.value?.results || [];
+        setRoleTemplates(
+          list.map((t: any) => ({
+            id: String(t.id),
+            name: t.name,
+            slug: t.slug || "",
+            description: t.description || "",
+            permissions: Array.isArray(t.permissions) ? t.permissions : [],
+          })),
+        );
+      }
+
       if (staffRes.status === "fulfilled") {
         const list =
           staffRes.value?.results || (Array.isArray(staffRes.value) ? staffRes.value : []);
-        const mapped = list.map((s: any) => {
+        const mapped: Staff[] = list.map((s: any) => {
           const userObj = s.user || {};
           const roleObj = s.role_template || {};
           const fullName = [userObj.first_name, userObj.last_name].filter(Boolean).join(" ");
           return {
+            id: String(s.id),
             name: fullName || userObj.email || s.name || s.email,
             email: userObj.email || s.email,
             role: roleObj.name || s.role_name || s.role || "Admin",
+            roleTemplateId: roleObj.id ? String(roleObj.id) : "",
             lastActive: userObj.last_login
               ? new Date(userObj.last_login).toLocaleDateString()
               : s.last_active_at
@@ -101,14 +149,36 @@ function RolesPage() {
           }));
         setPendingInvites(pending);
       }
-    } catch (err) {
-      console.warn("Could not load staff members or invitations:", err);
+    } catch (err: any) {
+      toast.error("Failed to load roles & staff", {
+        description: err?.response?.data?.detail || err?.message,
+      });
     }
-  };
+  }, []);
 
   useEffect(() => {
     void loadData();
-  }, []);
+  }, [loadData]);
+
+  const modules = useMemo(() => {
+    const seen = new Set<string>();
+    for (const rt of roleTemplates) {
+      for (const perm of rt.permissions) {
+        if (perm.module) seen.add(perm.module);
+      }
+    }
+    return Array.from(seen);
+  }, [roleTemplates]);
+
+  const roleOptions = useMemo(
+    () => roleTemplates.map((rt) => ({ value: rt.id, label: rt.name })),
+    [roleTemplates],
+  );
+
+  const defaultRoleId = useMemo(() => {
+    const support = roleTemplates.find((rt) => rt.name.toLowerCase().includes("support"));
+    return support?.id ?? roleTemplates[0]?.id ?? "";
+  }, [roleTemplates]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -116,46 +186,56 @@ function RolesPage() {
         title="Roles & permissions"
         description="Who can do what inside the SaaS Manager."
         actions={
-          <Button size="sm" onClick={() => setInviting(true)}>
+          <Button size="sm" disabled={roleOptions.length === 0} onClick={() => setInviting(true)}>
             <UserPlus className="size-4" /> Invite admin
           </Button>
         }
       />
 
       <div className="panel overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead>
-            <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
-              <th className="sticky left-0 bg-muted/50 px-3 py-2.5">Permission</th>
-              {roles.map((r) => (
-                <th key={r} className="px-3 py-2.5 text-center">
-                  {r}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {permissionMatrix.map((row) => (
-              <tr key={row.area} className="border-b border-border/70 last:border-0">
-                <td className="sticky left-0 bg-card px-3 py-2.5 text-sm font-medium">
-                  {row.area}
-                </td>
-                {roles.map((r) => (
-                  <td key={r} className="px-3 py-2.5 text-center">
-                    <span
-                      className={cn(
-                        "inline-block min-w-16 rounded-md px-2 py-0.5 text-[11px] font-semibold",
-                        TONE[row.levels[r] ?? "None"] ?? TONE["None"],
-                      )}
-                    >
-                      {row.levels[r]}
-                    </span>
-                  </td>
+        {roleTemplates.length === 0 ? (
+          <div className="p-6 text-center text-sm text-muted-foreground">
+            Loading role templates and permission matrix...
+          </div>
+        ) : (
+          <table className="w-full min-w-[820px] text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                <th className="sticky left-0 bg-muted/50 px-3 py-2.5">Permission</th>
+                {roleTemplates.map((rt) => (
+                  <th key={rt.id} className="px-3 py-2.5 text-center">
+                    {rt.name}
+                  </th>
                 ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {modules.map((mod) => (
+                <tr key={mod} className="border-b border-border/70 last:border-0">
+                  <td className="sticky left-0 bg-card px-3 py-2.5 text-sm font-medium">
+                    {formatModule(mod)}
+                  </td>
+                  {roleTemplates.map((rt) => {
+                    const perm = rt.permissions.find((p) => p.module === mod);
+                    const level = formatLevel(perm?.access_level);
+                    return (
+                      <td key={rt.id} className="px-3 py-2.5 text-center">
+                        <span
+                          className={cn(
+                            "inline-block min-w-16 rounded-md px-2 py-0.5 text-[11px] font-semibold",
+                            TONE[level] ?? TONE["None"],
+                          )}
+                        >
+                          {level}
+                        </span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
       <div className="panel">
@@ -169,7 +249,7 @@ function RolesPage() {
             </div>
           ) : (
             staff.map((s) => (
-              <div key={s.email} className="flex items-center gap-3 px-4 py-2.5">
+              <div key={s.id} className="flex items-center gap-3 px-4 py-2.5">
                 <UserAvatar name={s.name} size={34} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{s.name}</p>
@@ -208,7 +288,7 @@ function RolesPage() {
           <div className="divide-y divide-border/70">
             {pendingInvites.map((inv) => (
               <div key={inv.id} className="flex items-center gap-3 px-4 py-2.5">
-                <div className="size-8 rounded-full bg-warning/10 text-warning grid place-items-center text-xs font-bold">
+                <div className="grid size-8 place-items-center rounded-full bg-warning/10 text-xs font-bold text-warning">
                   @
                 </div>
                 <div className="min-w-0 flex-1">
@@ -240,16 +320,25 @@ function RolesPage() {
             placeholder: "name@influencers.com",
             required: true,
           },
-          { name: "role", label: "Role template", type: "select", options: roles, required: true },
+          {
+            name: "role",
+            label: "Role template",
+            type: "select",
+            options: roleOptions,
+            required: true,
+          },
         ]}
-        initial={{ role: "Support" }}
+        initial={{ role: defaultRoleId }}
         submitLabel="Send invite"
         onSubmit={async (v) => {
+          const fullName = String(v["name"] || "").trim();
+          const parts = fullName.split(/\s+/);
           try {
             await adminApi.inviteStaff({
-              email: String(v["email"]),
+              email: String(v["email"]).trim(),
               role_template_id: String(v["role"]),
-              first_name: String(v["name"]),
+              first_name: parts[0] || "",
+              last_name: parts.slice(1).join(" "),
             });
             saved("Invite sent", String(v["email"]));
             setInviting(false);
@@ -257,7 +346,7 @@ function RolesPage() {
           } catch (err: any) {
             const msg =
               err?.response?.data?.detail || err?.message || "Failed to invite staff member";
-            saved("Invite failed", msg);
+            toast.error("Invite failed", { description: msg });
           }
         }}
       />
@@ -266,20 +355,38 @@ function RolesPage() {
         onOpenChange={(o) => !o && setEditing(null)}
         title={`Edit ${editing?.name ?? "admin"}`}
         fields={[
-          { name: "role", label: "Assigned role", type: "select", options: roles, required: true },
+          {
+            name: "role",
+            label: "Assigned role",
+            type: "select",
+            options: roleOptions,
+            required: true,
+          },
           { name: "active", label: "Account active", type: "switch" },
         ]}
-        initial={editing ? { role: editing.role, active: editing.active } : {}}
-        onSubmit={(v) => {
+        initial={
+          editing
+            ? {
+                role: editing.roleTemplateId || defaultRoleId,
+                active: editing.active,
+              }
+            : {}
+        }
+        onSubmit={async (v) => {
           if (!editing) return;
-          setStaff((s) =>
-            s.map((x) =>
-              x.email === editing.email
-                ? { ...x, role: String(v["role"]), active: Boolean(v["active"]) }
-                : x,
-            ),
-          );
-          saved("Admin updated", editing.name);
+          try {
+            await adminApi.updateStaff(editing.id, {
+              role_template_id: String(v["role"]),
+              is_active: Boolean(v["active"]),
+            });
+            saved("Admin updated", editing.name);
+            setEditing(null);
+            void loadData();
+          } catch (err: any) {
+            toast.error("Failed to update staff member", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+          }
         }}
       />
     </div>

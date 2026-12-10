@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { LifeBuoy, Timer, CheckCircle2, AlertTriangle, Download } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
@@ -42,20 +43,22 @@ function SupportPage() {
       .then((res: any) => {
         if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((t: any) => ({
-          id: t.id,
-          user: t.user_name || t.user_email || "User",
+        const mapped: Ticket[] = list.map((t: any) => ({
+          id: String(t.id),
+          user: t.user || t.user_name || t.user_email || "User",
           subject: t.subject || "Support Inquiry",
           category: t.category || "General",
           priority: (t.priority || "medium").toLowerCase() as Ticket["priority"],
-          status: (t.status || "open").toLowerCase().replace("_", " ") as Ticket["status"],
-          created: t.created_at ? new Date(t.created_at).toLocaleDateString() : "Recent",
-          assignee: t.assignee_name || "Unassigned",
+          status: (t.status || "open").toLowerCase().replace(/_/g, " ") as Ticket["status"],
+          created: t.created || (t.created_at ? new Date(t.created_at).toLocaleDateString() : "—"),
+          assignee: t.assignee || t.assignee_name || "Unassigned",
         }));
         setTicketsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live support tickets:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load support tickets", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
@@ -171,10 +174,10 @@ function SupportPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Open" value={String(open)} icon={LifeBuoy} delta={-6.1} />
-        <StatCard label="In progress" value={String(progress)} icon={Timer} delta={3.3} />
-        <StatCard label="Urgent" value={String(urgent)} icon={AlertTriangle} delta={-1.2} />
-        <StatCard label="Resolved" value={String(resolved)} icon={CheckCircle2} delta={9.5} />
+        <StatCard label="Open" value={String(open)} icon={LifeBuoy} />
+        <StatCard label="In progress" value={String(progress)} icon={Timer} />
+        <StatCard label="Urgent" value={String(urgent)} icon={AlertTriangle} />
+        <StatCard label="Resolved" value={String(resolved)} icon={CheckCircle2} />
       </div>
 
       <div className="w-full overflow-x-auto">
@@ -223,8 +226,12 @@ function SupportPage() {
                       setTicketsList((all) =>
                         all.map((t) => (t.id === r.id ? { ...t, status: "resolved" } : t)),
                       );
-                    } catch {}
-                    saved("Ticket resolved", r.id);
+                      saved("Ticket resolved", r.id);
+                    } catch (err: any) {
+                      toast.error("Failed to resolve ticket", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
                 {
@@ -237,8 +244,12 @@ function SupportPage() {
                       setTicketsList((all) =>
                         all.map((t) => (t.id === r.id ? { ...t, status: "closed" } : t)),
                       );
-                    } catch {}
-                    saved("Ticket closed", r.id);
+                      saved("Ticket closed", r.id);
+                    } catch (err: any) {
+                      toast.error("Failed to close ticket", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
               ]}

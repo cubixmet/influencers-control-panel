@@ -1,12 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Download, UserPlus } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { ActionMenu, mockAction } from "@/components/admin/ActionMenu";
+import { ActionMenu } from "@/components/admin/ActionMenu";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,8 +26,7 @@ import {
   saved,
   type FieldDef,
 } from "@/components/admin/Dialogs";
-import { toast } from "sonner";
-import { CATEGORY_NAMES, COUNTRY_OPTIONS, CITY_OPTIONS, compact, influencers } from "@/data/mock";
+import { CATEGORY_NAMES, COUNTRY_OPTIONS, CITY_OPTIONS, compact } from "@/data/mock";
 import type { Influencer } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 import { exportToCsv } from "@/lib/csv-export";
@@ -63,6 +63,126 @@ const PLATFORMS = [
 ];
 
 function InfluencersPage() {
+  const [rows, setRows] = useState<Influencer[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const fetchInfluencers = () => {
+    adminApi
+      .getInfluencers()
+      .then((res: any) => {
+        const raw = res.results || (Array.isArray(res) ? res : []);
+        const list: Influencer[] = raw.map((i: any) => ({
+          id: String(i.id),
+          name: i.name || i.display_name || i.handle || "Creator",
+          handle: i.handle || "",
+          avatar: i.avatar || i.photo_url || "",
+          bio: i.bio || "",
+          categories: Array.isArray(i.categories) ? i.categories : [],
+          languages: Array.isArray(i.languages)
+            ? i.languages
+            : Array.isArray(i.location?.languages)
+              ? i.location.languages
+              : [],
+          location: {
+            city: i.location?.city || i.primary_city || "—",
+            country: i.location?.country || "—",
+            countryCode: i.location?.countryCode || "",
+            lat: typeof i.location?.lat === "number" ? i.location.lat : 0,
+            lng: typeof i.location?.lng === "number" ? i.location.lng : 0,
+            currency: i.location?.currency || i.currency || "INR",
+            languages: Array.isArray(i.location?.languages) ? i.location.languages : [],
+            district: i.location?.district || "",
+            region: i.location?.region || "",
+          },
+          serviceLocations: [],
+          travelAvailable: Boolean(i.travel_available),
+          remoteAvailable: Boolean(i.remote_available),
+          currency: i.currency || i.location?.currency || "INR",
+          followers: Number(i.followers || 0),
+          engagement: typeof i.engagement === "number" ? i.engagement : 0,
+          platforms: Array.isArray(i.platforms) ? i.platforms : [],
+          socials: [],
+          portfolio: [],
+          services: [],
+          verification: (
+            i.verification ||
+            i.verification_status ||
+            "unverified"
+          ).toLowerCase() as Influencer["verification"],
+          websiteStatus: (i.websiteStatus || "none").toLowerCase() as Influencer["websiteStatus"],
+          websiteUrl: i.websiteUrl,
+          status: (i.status || "active").toLowerCase() as Influencer["status"],
+          subscription: i.subscription || "Free",
+          joined: i.joined || (i.created_at ? new Date(i.created_at).toLocaleDateString() : "—"),
+          lastLogin: "—",
+          activity: [],
+        }));
+        setRows(list);
+      })
+      .catch((err: any) => {
+        toast.error("Failed to load influencers", {
+          description: err?.response?.data?.detail || err?.message,
+        });
+        setRows([]);
+      })
+      .finally(() => {
+        setLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    fetchInfluencers();
+  }, []);
+
+  const [adding, setAdding] = useState(false);
+  const [moderating, setModerating] = useState<Influencer | null>(null);
+  const [verifying, setVerifying] = useState<Influencer | null>(null);
+  const [toggling, setToggling] = useState<{ i: Influencer; to: Influencer["status"] } | null>(
+    null,
+  );
+  const update = (id: string, patch: Partial<Influencer>) =>
+    setRows((rs) => rs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+
+  const addFields: FieldDef[] = [
+    { name: "name", label: "Full name", required: true },
+    { name: "handle", label: "Handle", placeholder: "@creator", required: true },
+    { name: "email", label: "Email", type: "email", required: true },
+    {
+      name: "category",
+      label: "Primary category",
+      type: "select",
+      options: CATEGORY_NAMES,
+      required: true,
+    },
+    { name: "tier", label: "Starting tier", type: "select", options: ["Free", "Pro", "Premium"] },
+  ];
+
+  const moderateFields: FieldDef[] = [
+    {
+      name: "status",
+      label: "Account status",
+      type: "select",
+      options: [
+        { value: "ACTIVE", label: "Active" },
+        { value: "SUSPENDED", label: "Suspended" },
+        { value: "PENDING", label: "Pending" },
+      ],
+      required: true,
+    },
+    {
+      name: "verification_status",
+      label: "Verification status",
+      type: "select",
+      options: [
+        { value: "VERIFIED", label: "Verified" },
+        { value: "PENDING", label: "Pending" },
+        { value: "UNVERIFIED", label: "Unverified" },
+        { value: "REJECTED", label: "Rejected" },
+      ],
+      required: true,
+    },
+  ];
+
   const columns: Column<Influencer>[] = [
     {
       key: "profile",
@@ -81,9 +201,7 @@ function InfluencersPage() {
       key: "category",
       header: "Category",
       cell: (r) => (
-        <span className="text-xs">
-          {(Array.isArray(r.categories) ? r.categories : []).join(", ") || "General"}
-        </span>
+        <span className="text-xs">{r.categories.length > 0 ? r.categories.join(", ") : "—"}</span>
       ),
     },
     {
@@ -91,8 +209,8 @@ function InfluencersPage() {
       header: "Location",
       cell: (r) => (
         <span className="text-xs">
-          {r.location?.city || "Mumbai"}
-          <span className="block text-muted-foreground">{r.location?.country || "India"}</span>
+          {r.location.city}
+          <span className="block text-muted-foreground">{r.location.country}</span>
         </span>
       ),
     },
@@ -107,14 +225,18 @@ function InfluencersPage() {
       secondary: true,
       cell: (r) => (
         <span className="flex flex-wrap gap-1">
-          {r.platforms.map((p) => (
-            <span
-              key={p}
-              className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium"
-            >
-              {p}
-            </span>
-          ))}
+          {r.platforms.length === 0 ? (
+            <span className="text-xs text-muted-foreground">—</span>
+          ) : (
+            r.platforms.map((p) => (
+              <span
+                key={p}
+                className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] font-medium"
+              >
+                {p}
+              </span>
+            ))
+          )}
         </span>
       ),
     },
@@ -138,6 +260,27 @@ function InfluencersPage() {
     },
   ];
 
+  const countryOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...COUNTRY_OPTIONS,
+          ...rows.map((r) => r.location.country).filter((c) => c && c !== "—"),
+        ]),
+      ).sort(),
+    [rows],
+  );
+  const cityOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...CITY_OPTIONS,
+          ...rows.map((r) => r.location.city).filter((c) => c && c !== "—"),
+        ]),
+      ).sort(),
+    [rows],
+  );
+
   const filters: FilterDef<Influencer>[] = [
     {
       key: "category",
@@ -148,10 +291,10 @@ function InfluencersPage() {
     {
       key: "country",
       label: "Country",
-      options: COUNTRY_OPTIONS,
+      options: countryOptions,
       match: (r, v) => r.location.country === v,
     },
-    { key: "city", label: "City", options: CITY_OPTIONS, match: (r, v) => r.location.city === v },
+    { key: "city", label: "City", options: cityOptions, match: (r, v) => r.location.city === v },
     {
       key: "status",
       label: "Status",
@@ -178,78 +321,15 @@ function InfluencersPage() {
     },
   ];
 
-  const [rows, setRows] = useState<Influencer[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchInfluencers = () => {
-    adminApi
-      .getInfluencers()
-      .then((res: any) => {
-        const raw = res.results || (Array.isArray(res) ? res : []);
-        const list = raw.map((i: any) => ({
-          ...i,
-          name: i.name || i.display_name || i.handle || "Creator",
-          categories:
-            Array.isArray(i.categories) && i.categories.length > 0 ? i.categories : ["General"],
-          location: {
-            city: i.location?.city || i.primary_city || "Mumbai",
-            country: i.location?.country || "India",
-            countryCode: i.location?.countryCode || "IN",
-            lat: typeof i.location?.lat === "number" ? i.location.lat : 19.076,
-            lng: typeof i.location?.lng === "number" ? i.location.lng : 72.8777,
-            currency: i.location?.currency || "INR",
-            languages: i.location?.languages || ["English"],
-            district: i.location?.district || "",
-            region: i.location?.region || "",
-          },
-          followers: i.followers || 0,
-          platforms:
-            Array.isArray(i.platforms) && i.platforms.length > 0 ? i.platforms : ["Instagram"],
-          verification: (i.verification || "unverified").toLowerCase(),
-          status: (i.status || "active").toLowerCase(),
-        }));
-        setRows(list);
-      })
-      .catch((err) => {
-        console.warn("Could not load live influencers:", err);
-        setRows([]);
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  };
-
-  useEffect(() => {
-    fetchInfluencers();
-  }, []);
-
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<Influencer | null>(null);
-  const [verifying, setVerifying] = useState<Influencer | null>(null);
-  const [toggling, setToggling] = useState<{ i: Influencer; to: Influencer["status"] } | null>(
-    null,
-  );
-  const update = (id: string, patch: Partial<Influencer>) =>
-    setRows((rs) => rs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
-  const addFields: FieldDef[] = [
-    { name: "name", label: "Full name", required: true },
-    { name: "handle", label: "Handle", placeholder: "@creator", required: true },
-    { name: "email", label: "Email", type: "email", required: true },
-    {
-      name: "category",
-      label: "Primary category",
-      type: "select",
-      options: CATEGORY_NAMES,
-      required: true,
-    },
-    { name: "tier", label: "Starting tier", type: "select", options: ["Free", "Pro", "Premium"] },
-  ];
-
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Influencers"
-        description={`${rows.length} creator accounts registered on platform.`}
+        description={
+          loading
+            ? "Loading creator accounts..."
+            : `${rows.length} creator accounts registered on platform.`
+        }
         actions={
           <>
             <Button
@@ -292,7 +372,7 @@ function InfluencersPage() {
           searchPlaceholder="Search by name, handle or city…"
           search={(r, t) =>
             r.name.toLowerCase().includes(t) ||
-            r.handle.includes(t) ||
+            r.handle.toLowerCase().includes(t) ||
             (r.location?.city || "").toLowerCase().includes(t)
           }
           mobileCard={(r) => (
@@ -302,9 +382,8 @@ function InfluencersPage() {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{r.name}</p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {(Array.isArray(r.categories) && r.categories[0]) || "General"} ·{" "}
-                    {r.location?.city || "Mumbai"},{" "}
-                    {r.location?.countryCode || r.location?.country || "IN"}
+                    {r.categories[0] || "General"} · {r.location.city},{" "}
+                    {r.location.countryCode || r.location.country}
                   </p>
                 </div>
               </div>
@@ -328,17 +407,9 @@ function InfluencersPage() {
                     </Link>
                   ),
                 },
-                { label: "Edit", onSelect: () => setEditing(r) },
+                { label: "Moderate", onSelect: () => setModerating(r) },
                 { label: "Verify", onSelect: () => setVerifying(r) },
                 { label: "Activate", onSelect: () => setToggling({ i: r, to: "active" }) },
-                {
-                  label: "View Website",
-                  onSelect: mockAction("Opening website", r.websiteUrl ?? "no website"),
-                },
-                {
-                  label: "View Public Profile",
-                  onSelect: mockAction("Opening public profile", r.name),
-                },
                 {
                   label: "Suspend",
                   onSelect: () => setToggling({ i: r, to: "suspended" }),
@@ -385,54 +456,66 @@ function InfluencersPage() {
         }}
       />
       <FormDrawer
-        open={Boolean(editing)}
-        onOpenChange={(o) => !o && setEditing(null)}
-        title={`Edit ${editing?.name ?? "creator"}`}
-        fields={addFields.filter((f) => f.name !== "email")}
+        open={Boolean(moderating)}
+        onOpenChange={(o) => !o && setModerating(null)}
+        title={`Moderate ${moderating?.name ?? "creator"}`}
+        description="Update account status and verification state."
+        fields={moderateFields}
         initial={
-          editing
+          moderating
             ? {
-                name: editing.name,
-                handle: editing.handle,
-                category: editing.categories[0] ?? "",
-                tier: editing.subscription.replace(/^Influencer /, ""),
+                status: moderating.status.toUpperCase(),
+                verification_status: moderating.verification.toUpperCase(),
               }
             : {}
         }
         onSubmit={async (v) => {
-          if (!editing) return;
+          if (!moderating) return;
+          const nextStatus = String(v["status"]);
+          const nextVerification = String(v["verification_status"]);
           try {
-            await adminApi.moderateInfluencer(editing.id, {
-              verification_status: editing.verification === "verified" ? "VERIFIED" : "PENDING",
+            await adminApi.moderateInfluencer(moderating.id, {
+              status: nextStatus,
+              verification_status: nextVerification,
             });
-          } catch (err) {
-            console.warn("Failed to update influencer moderation on backend:", err);
+            update(moderating.id, {
+              status: nextStatus.toLowerCase() as Influencer["status"],
+              verification: (nextVerification === "REJECTED"
+                ? "unverified"
+                : nextVerification.toLowerCase()) as Influencer["verification"],
+            });
+            saved("Creator updated", moderating.name);
+          } catch (err: any) {
+            toast.error("Failed to update creator", {
+              description: err?.response?.data?.detail || err?.message,
+            });
           }
-          update(editing.id, { name: String(v["name"]), handle: String(v["handle"]) });
-          saved("Creator updated", String(v["name"]));
         }}
       />
       <VerifyDialog
         creator={verifying}
         onClose={() => setVerifying(null)}
-        onDecide={(c, d) => {
+        onDecide={async (c, d) => {
           const nextStatus = d === "approve" ? "VERIFIED" : d === "reject" ? "REJECTED" : "PENDING";
-          update(c.id, {
-            verification: d === "approve" ? "verified" : d === "reject" ? "unverified" : "pending",
-          });
-          void adminApi
-            .moderateInfluencer(c.id, { verification_status: nextStatus })
-            .catch((err) => {
-              console.warn("Failed to update verification status on backend:", err);
+          try {
+            await adminApi.moderateInfluencer(c.id, { verification_status: nextStatus });
+            update(c.id, {
+              verification:
+                d === "approve" ? "verified" : d === "reject" ? "unverified" : "pending",
             });
-          saved(
-            d === "approve"
-              ? "Creator verified"
-              : d === "reject"
-                ? "Verification rejected"
-                : "More information requested",
-            c.name,
-          );
+            saved(
+              d === "approve"
+                ? "Creator verified"
+                : d === "reject"
+                  ? "Verification rejected"
+                  : "More information requested",
+              c.name,
+            );
+          } catch (err: any) {
+            toast.error("Failed to update verification status", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+          }
         }}
       />
       <ReasonDialog
@@ -445,17 +528,21 @@ function InfluencersPage() {
         }
         confirmLabel={toggling?.to === "suspended" ? "Suspend account" : "Activate account"}
         destructive={toggling?.to === "suspended"}
-        onConfirm={() => {
+        onConfirm={async () => {
           if (!toggling) return;
           const nextStatus = toggling.to === "suspended" ? "SUSPENDED" : "ACTIVE";
-          update(toggling.i.id, { status: toggling.to });
-          void adminApi.moderateInfluencer(toggling.i.id, { status: nextStatus }).catch((err) => {
-            console.warn("Failed to update status on backend:", err);
-          });
-          saved(
-            toggling.to === "suspended" ? "Account suspended" : "Account activated",
-            toggling.i.name,
-          );
+          try {
+            await adminApi.moderateInfluencer(toggling.i.id, { status: nextStatus });
+            update(toggling.i.id, { status: toggling.to });
+            saved(
+              toggling.to === "suspended" ? "Account suspended" : "Account activated",
+              toggling.i.name,
+            );
+          } catch (err: any) {
+            toast.error("Failed to update account status", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+          }
         }}
       />
     </div>
@@ -471,13 +558,20 @@ function VerifyDialog({
 }: {
   creator: Influencer | null;
   onClose: () => void;
-  onDecide: (c: Influencer, d: Decision) => void;
+  onDecide: (c: Influencer, d: Decision) => Promise<void>;
 }) {
   const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   useEffect(() => setNote(""), [creator]);
-  const decide = (d: Decision) => {
-    if (creator) onDecide(creator, d);
-    onClose();
+  const decide = async (d: Decision) => {
+    if (!creator) return;
+    setSubmitting(true);
+    try {
+      await onDecide(creator, d);
+      onClose();
+    } finally {
+      setSubmitting(false);
+    }
   };
   return (
     <Dialog open={Boolean(creator)} onOpenChange={(o) => !o && onClose()}>
@@ -493,7 +587,7 @@ function VerifyDialog({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{creator.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
-                  {creator.handle} · {compact(creator.followers)} followers ·{" "}
+                  @{creator.handle} · {compact(creator.followers)} followers ·{" "}
                   {creator.platforms.length} platforms
                 </p>
               </div>
@@ -512,13 +606,23 @@ function VerifyDialog({
           </div>
         )}
         <DialogFooter className="gap-2">
-          <Button variant="outline" className="h-10" onClick={() => decide("info")}>
+          <Button
+            variant="outline"
+            className="h-10"
+            disabled={submitting}
+            onClick={() => void decide("info")}
+          >
             Request info
           </Button>
-          <Button variant="destructive" className="h-10" onClick={() => decide("reject")}>
+          <Button
+            variant="destructive"
+            className="h-10"
+            disabled={submitting}
+            onClick={() => void decide("reject")}
+          >
             Reject
           </Button>
-          <Button className="h-10" onClick={() => decide("approve")}>
+          <Button className="h-10" disabled={submitting} onClick={() => void decide("approve")}>
             Approve
           </Button>
         </DialogFooter>

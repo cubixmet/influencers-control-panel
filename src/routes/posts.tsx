@@ -1,14 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import {
-  CheckCircle2,
-  Eye,
-  Film,
-  Flag,
-  ShieldAlert,
-  Sparkles,
-  Trash2,
-} from "lucide-react";
+import { CheckCircle2, Eye, Film, Flag, ShieldAlert, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";

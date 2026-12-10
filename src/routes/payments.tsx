@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowDownRight, CheckCircle2, Clock, Download } from "lucide-react";
+import { ArrowDownRight, CheckCircle2, Clock, Download, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
@@ -9,6 +10,14 @@ import { StatusBadge } from "@/components/admin/StatusBadge";
 import { ActionMenu } from "@/components/admin/ActionMenu";
 import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { money } from "@/data/mock";
 import type { Payment } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
@@ -33,8 +42,21 @@ export const Route = createFileRoute("/payments")({
   component: PaymentsPage,
 });
 
+function formatCurrencyTotals(items: Payment[]): string {
+  if (items.length === 0) return money(0);
+  const totals = new Map<string, number>();
+  for (const p of items) {
+    const cur = p.currency || "INR";
+    totals.set(cur, (totals.get(cur) ?? 0) + p.amount);
+  }
+  return Array.from(totals.entries())
+    .map(([cur, amt]) => money(amt, cur))
+    .join(" · ");
+}
+
 function PaymentsPage() {
   const [paymentsList, setPaymentsList] = useState<Payment[]>([]);
+  const [receipt, setReceipt] = useState<Payment | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -43,20 +65,29 @@ function PaymentsPage() {
       .then((res: any) => {
         if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((p: any) => ({
-          id: p.id,
-          user: p.customer_name || p.user || "User",
-          type: p.transaction_type || p.type || "Subscription",
+        const mapped: Payment[] = list.map((p: any) => ({
+          id: String(p.id),
+          user: p.user_email || p.customer_name || p.user || "User",
+          type: (p.payment_type ||
+            p.transaction_type ||
+            p.type ||
+            "Subscription") as Payment["type"],
           amount: (p.amount_cents || 0) / 100,
           currency: p.currency || "INR",
           status: (p.status || "paid").toLowerCase() as Payment["status"],
-          method: p.payment_method || p.method || "UPI",
-          date: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recent",
+          method: p.method || p.payment_method || "—",
+          gatewayReference: p.gateway_reference || "",
+          receiptUrl: p.receipt_url || "",
+          refundedAmount: p.refunded_amount_cents ? p.refunded_amount_cents / 100 : undefined,
+          refundReason: p.refund_reason || "",
+          date: p.created_at ? new Date(p.created_at).toLocaleDateString() : "—",
         }));
         setPaymentsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live payments:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load payments", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
@@ -109,13 +140,13 @@ function PaymentsPage() {
       key: "type",
       label: "Type",
       options: ["Subscription", "Campaign", "Service", "Domain"],
-      match: (r, v) => r.type === v,
+      match: (r, v) => r.type.toLowerCase().includes(v.toLowerCase()),
     },
     {
       key: "method",
       label: "Method",
       options: ["UPI", "Card", "Netbanking", "Wallet"],
-      match: (r, v) => r.method === v,
+      match: (r, v) => r.method.toLowerCase() === v.toLowerCase(),
     },
     {
       key: "date",
@@ -159,30 +190,10 @@ function PaymentsPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard
-          label="Collected"
-          value={money(paid.reduce((a, p) => a + p.amount, 0))}
-          icon={CheckCircle2}
-          delta={10.3}
-        />
-        <StatCard
-          label="Pending"
-          value={money(pending.reduce((a, p) => a + p.amount, 0))}
-          icon={Clock}
-          delta={-4.2}
-        />
-        <StatCard
-          label="Refunded"
-          value={money(refunded.reduce((a, p) => a + p.amount, 0))}
-          icon={ArrowDownRight}
-          delta={1.8}
-        />
-        <StatCard
-          label="Transactions"
-          value={String(paymentsList.length)}
-          icon={CheckCircle2}
-          delta={6.9}
-        />
+        <StatCard label="Collected" value={formatCurrencyTotals(paid)} icon={CheckCircle2} />
+        <StatCard label="Pending" value={formatCurrencyTotals(pending)} icon={Clock} />
+        <StatCard label="Refunded" value={formatCurrencyTotals(refunded)} icon={ArrowDownRight} />
+        <StatCard label="Transactions" value={String(paymentsList.length)} icon={CheckCircle2} />
       </div>
 
       <div className="w-full overflow-x-auto">
@@ -211,7 +222,7 @@ function PaymentsPage() {
           rowAction={(r) => (
             <ActionMenu
               items={[
-                { label: "View receipt", onSelect: () => saved("Receipt opened", r.id) },
+                { label: "View receipt", onSelect: () => setReceipt(r) },
                 {
                   label: "Refund",
                   destructive: true,
@@ -225,8 +236,12 @@ function PaymentsPage() {
                       setPaymentsList((all) =>
                         all.map((p) => (p.id === r.id ? { ...p, status: "refunded" } : p)),
                       );
-                    } catch {}
-                    saved("Refund initiated", r.id);
+                      saved("Refund initiated", r.id);
+                    } catch (err: any) {
+                      toast.error("Failed to initiate refund", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
               ]}
@@ -234,6 +249,47 @@ function PaymentsPage() {
           )}
         />
       </div>
+
+      <Dialog open={Boolean(receipt)} onOpenChange={(o) => !o && setReceipt(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Payment receipt</DialogTitle>
+            <DialogDescription className="num">{receipt?.id}</DialogDescription>
+          </DialogHeader>
+          {receipt && (
+            <dl className="divide-y divide-border/70 text-sm">
+              {[
+                ["Account", receipt.user],
+                ["Type", receipt.type],
+                ["Amount", `${money(receipt.amount, receipt.currency)} (${receipt.currency})`],
+                ["Status", receipt.status],
+                ["Method", receipt.method],
+                ["Gateway reference", receipt.gatewayReference || "—"],
+                ["Date", receipt.date],
+                ...(receipt.refundedAmount !== undefined
+                  ? [["Refunded", money(receipt.refundedAmount, receipt.currency)]]
+                  : []),
+                ...(receipt.refundReason ? [["Refund reason", receipt.refundReason]] : []),
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 py-2">
+                  <dt className="text-xs text-muted-foreground">{k}</dt>
+                  <dd className="num text-right font-medium capitalize">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <DialogFooter className="gap-2">
+            {receipt?.receiptUrl && (
+              <Button variant="outline" asChild>
+                <a href={receipt.receiptUrl} target="_blank" rel="noreferrer">
+                  Open gateway receipt <ExternalLink className="size-3.5" />
+                </a>
+              </Button>
+            )}
+            <Button onClick={() => setReceipt(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

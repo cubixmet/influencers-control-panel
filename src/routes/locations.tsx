@@ -1,10 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ChevronRight, MapPin, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
-import { mockAction } from "@/components/admin/ActionMenu";
 import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +23,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { locations } from "@/data/mock";
 import { LEVEL_LABEL, LOCATION_LEVELS, type LocationLevel } from "@/data/geo";
 import { Switch } from "@/components/ui/switch";
 import type { LocationNode } from "@/data/types";
@@ -50,7 +48,17 @@ export const Route = createFileRoute("/locations")({
   component: LocationsPage,
 });
 
-function Node({ node, depth }: { node: LocationNode; depth: number }) {
+function Node({
+  node,
+  depth,
+  onToggle,
+  onEdit,
+}: {
+  node: LocationNode;
+  depth: number;
+  onToggle: (node: LocationNode, active: boolean) => void;
+  onEdit: (node: LocationNode) => void;
+}) {
   const [open, setOpen] = useState(depth < 1);
   const hasChildren = Boolean(node.children?.length);
   const normalizedType = (node.type || "city").toLowerCase() as LocationLevel;
@@ -81,35 +89,34 @@ function Node({ node, depth }: { node: LocationNode; depth: number }) {
           {levelText}
         </span>
         <Switch
-          defaultChecked={node.status !== "inactive"}
+          checked={node.status !== "inactive"}
           aria-label={`Toggle ${node.name}`}
-          onCheckedChange={async (v) => {
-            try {
-              await adminApi.updateLocation(node.id, { is_active: v });
-              toast.success(`Location ${node.name} ${v ? "activated" : "deactivated"}`);
-            } catch (err: any) {
-              toast.error("Failed to update location", {
-                description: err.response?.data?.detail || err.message,
-              });
-            }
-          }}
+          onCheckedChange={(v) => onToggle(node, v)}
         />
         <span className="num w-20 text-right text-xs text-muted-foreground">
           {node.creators || 0} creators
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs"
-          onClick={mockAction("Edit location", node.name)}
-        >
+        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => onEdit(node)}>
           Edit
         </Button>
       </div>
       {open &&
-        node.children?.map((child) => <Node key={child.id} node={child} depth={depth + 1} />)}
+        node.children?.map((child) => (
+          <Node key={child.id} node={child} depth={depth + 1} onToggle={onToggle} onEdit={onEdit} />
+        ))}
     </div>
   );
+}
+
+function updateNodeInTree(
+  nodes: LocationNode[],
+  id: string,
+  patch: Partial<LocationNode>,
+): LocationNode[] {
+  return nodes.map((n) => ({
+    ...(n.id === id ? { ...n, ...patch } : n),
+    ...(n.children ? { children: updateNodeInTree(n.children, id, patch) } : {}),
+  }));
 }
 
 function LocationsPage() {
@@ -122,15 +129,16 @@ function LocationsPage() {
   const [longitude, setLongitude] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
-  const loadLocations = () => {
+  const [editingNode, setEditingNode] = useState<LocationNode | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editActive, setEditActive] = useState(true);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const loadLocations = useCallback(() => {
     adminApi
       .getLocations()
       .then((res: any) => {
         const raw = res?.results || (Array.isArray(res) ? res : []);
-        if (raw.length === 0) {
-          setItems(locations);
-          return;
-        }
         const mapNode = (r: any): LocationNode => {
           const item: LocationNode = {
             id: String(r.id),
@@ -149,7 +157,7 @@ function LocationsPage() {
         const childMap = new Map<string, any[]>();
         raw.forEach((r: any) => {
           if (r.parent) {
-            const pId = String(r.parent);
+            const pId = typeof r.parent === "object" ? String(r.parent.id) : String(r.parent);
             if (!childMap.has(pId)) childMap.set(pId, []);
             childMap.get(pId)!.push(r);
           }
@@ -168,19 +176,60 @@ function LocationsPage() {
         const tree = topLevel.length > 0 ? buildTree(topLevel) : raw.map(mapNode);
         setItems(tree);
       })
-      .catch((err) => {
-        console.warn("Could not load live locations:", err);
-        setItems(locations);
+      .catch((err: any) => {
+        toast.error("Failed to load locations", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
-  };
+  }, []);
 
   useEffect(() => {
     loadLocations();
-  }, []);
+  }, [loadLocations]);
+
+  const handleToggle = async (node: LocationNode, v: boolean) => {
+    const prevStatus: "active" | "inactive" = node.status ?? "active";
+    setItems((tree) => updateNodeInTree(tree, node.id, { status: v ? "active" : "inactive" }));
+    try {
+      await adminApi.updateLocation(node.id, { is_active: v });
+      toast.success(`Location ${node.name} ${v ? "activated" : "deactivated"}`);
+    } catch (err: any) {
+      setItems((tree) => updateNodeInTree(tree, node.id, { status: prevStatus }));
+      toast.error("Failed to update location", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    }
+  };
+
+  const handleOpenEdit = (node: LocationNode) => {
+    setEditingNode(node);
+    setEditName(node.name);
+    setEditActive(node.status !== "inactive");
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingNode || !editName.trim()) return;
+    setEditSaving(true);
+    try {
+      await adminApi.updateLocation(editingNode.id, {
+        name: editName.trim(),
+        is_active: editActive,
+      });
+      saved("Location updated", editName.trim());
+      setEditingNode(null);
+      loadLocations();
+    } catch (err: any) {
+      toast.error("Failed to update location", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const handleAddLocation = async () => {
     if (!name.trim()) {
-      saved("Validation", "Location name is required.");
+      toast.error("Location name is required.");
       return;
     }
     setSubmitting(true);
@@ -192,7 +241,7 @@ function LocationsPage() {
         latitude: latitude ? parseFloat(latitude) : undefined,
         longitude: longitude ? parseFloat(longitude) : undefined,
       });
-      saved("Location added", name);
+      saved("Location added", name.trim());
       setOpen(false);
       setName("");
       setParent("");
@@ -204,7 +253,7 @@ function LocationsPage() {
         err?.response?.data?.detail ||
         err?.response?.data?.name?.[0] ||
         "Failed to create location";
-      saved("Failed to add location", msg);
+      toast.error("Failed to add location", { description: msg });
     } finally {
       setSubmitting(false);
     }
@@ -223,9 +272,19 @@ function LocationsPage() {
       />
 
       <div className="panel overflow-hidden">
-        {items.map((n) => (
-          <Node key={n.id} node={n} depth={0} />
-        ))}
+        {items.length === 0 ? (
+          <p className="p-6 text-center text-sm text-muted-foreground">No locations found.</p>
+        ) : (
+          items.map((n) => (
+            <Node
+              key={n.id}
+              node={n}
+              depth={0}
+              onToggle={(node, v) => void handleToggle(node, v)}
+              onEdit={handleOpenEdit}
+            />
+          ))
+        )}
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
@@ -292,8 +351,38 @@ function LocationsPage() {
             </div>
           </div>
           <DialogFooter>
-            <Button disabled={submitting} onClick={handleAddLocation}>
+            <Button disabled={submitting} onClick={() => void handleAddLocation()}>
               {submitting ? "Adding..." : "Add location"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editingNode)} onOpenChange={(o) => !o && setEditingNode(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit location</DialogTitle>
+            <DialogDescription>
+              Update the display name or active status for {editingNode?.name}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor="edit-loc-name">Name</Label>
+              <Input
+                id="edit-loc-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
+            </div>
+            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
+              <span className="text-sm">Active in discovery</span>
+              <Switch checked={editActive} onCheckedChange={setEditActive} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button disabled={editSaving || !editName.trim()} onClick={() => void handleSaveEdit()}>
+              {editSaving ? "Saving..." : "Save changes"}
             </Button>
           </DialogFooter>
         </DialogContent>

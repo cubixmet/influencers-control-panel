@@ -28,7 +28,6 @@ import {
   UserPlus,
   Users,
   Wallet,
-  Sparkles,
 } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -195,56 +194,48 @@ function Dashboard() {
         <StatCard
           label="Total Influencers"
           value={compact(stats.totalInfluencers)}
-          delta={stats.totalInfluencers > 0 ? 12.4 : 0}
           icon={Users}
           hint="registered creators"
         />
         <StatCard
           label="Active Influencers"
           value={compact(stats.activeInfluencers)}
-          delta={stats.activeInfluencers > 0 ? 8.1 : 0}
           icon={BadgeCheck}
           hint="active profile state"
         />
         <StatCard
           label="Total Businesses"
           value={compact(stats.totalBusinesses)}
-          delta={stats.totalBusinesses > 0 ? 6.7 : 0}
           icon={Building2}
           hint="brand partners"
         />
         <StatCard
           label="Active Businesses"
           value={compact(stats.activeBusinesses)}
-          delta={stats.activeBusinesses > 0 ? 4.2 : 0}
           icon={Building2}
           hint="verified brands"
         />
         <StatCard
           label="Active Campaigns"
           value={String(stats.activeCampaigns)}
-          delta={stats.activeCampaigns > 0 ? 15.3 : 0}
           icon={Megaphone}
           hint="marketplace briefs"
         />
         <StatCard
           label="Total Websites"
           value={compact(stats.totalWebsites)}
-          delta={stats.totalWebsites > 0 ? 9.8 : 0}
           icon={Globe}
           hint="hosted creator sites"
         />
         <StatCard
           label="Monthly Revenue"
           value={money(stats.monthlyRevenue)}
-          delta={stats.monthlyRevenue > 0 ? 11.2 : 0}
           icon={Wallet}
           hint="MRR ledger"
         />
         <StatCard
           label="Pending Requests"
           value={String(stats.pendingRequests)}
-          delta={0}
           icon={BadgeCheck}
           hint="awaiting moderation"
         />

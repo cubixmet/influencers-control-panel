@@ -1,14 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, Download, Megaphone, Users, Wallet } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { StatCard } from "@/components/admin/StatCard";
-import { ActionMenu, mockAction } from "@/components/admin/ActionMenu";
+import { ActionMenu } from "@/components/admin/ActionMenu";
+import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
-import { CATEGORY_NAMES, businesses, campaigns as initialCampaigns, money } from "@/data/mock";
+import { CATEGORY_NAMES, money } from "@/data/mock";
 import type { Campaign } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 import { exportToCsv } from "@/lib/csv-export";
@@ -53,10 +55,28 @@ function CampaignsPage() {
       .then((res: any) => {
         if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        setCampaignsList(list);
+        setCampaignsList(
+          list.map((c: any) => ({
+            id: String(c.id),
+            title: c.title,
+            businessId: String(c.business_id || c.businessId || ""),
+            business: c.business_name || c.business || "Business",
+            category: c.category_name || c.category || "General",
+            budget: c.budget ?? Math.round((c.total_budget_cents || 0) / 100),
+            creators: c.creators ?? c.creators_needed ?? 0,
+            applications: c.applications_count ?? c.applications ?? 0,
+            status: (c.status || "draft").toLowerCase().replace(/_/g, " ") as Campaign["status"],
+            created: c.created_at ? new Date(c.created_at).toLocaleDateString() : "—",
+            deadline: c.deadline || "—",
+            location: c.location_text || c.location || "—",
+            currency: c.currency || "INR",
+          })),
+        );
       })
-      .catch((err) => {
-        console.warn("Could not load live campaigns:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load campaigns", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
@@ -67,6 +87,11 @@ function CampaignsPage() {
   const active = campaignsList.filter((c) => c.status === "active").length;
   const completed = campaignsList.filter((c) => c.status === "completed").length;
   const creators = campaignsList.reduce((a, c) => a + c.creators, 0);
+
+  const businessOptions = useMemo(
+    () => Array.from(new Set(campaignsList.map((c) => c.business).filter(Boolean))).sort(),
+    [campaignsList],
+  );
 
   const columns: Column<Campaign>[] = [
     {
@@ -130,7 +155,7 @@ function CampaignsPage() {
     {
       key: "business",
       label: "Business",
-      options: businesses.map((b) => b.name),
+      options: businessOptions,
       match: (r, v) => r.business === v,
     },
     {
@@ -190,19 +215,13 @@ function CampaignsPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label="Total campaigns"
-          value={String(campaignsList.length)}
-          icon={Megaphone}
-          delta={9.4}
-        />
-        <StatCard label="Active now" value={String(active)} icon={Megaphone} delta={5.2} />
-        <StatCard label="Completed" value={String(completed)} icon={CheckCircle2} delta={13.8} />
+        <StatCard label="Total campaigns" value={String(campaignsList.length)} icon={Megaphone} />
+        <StatCard label="Active now" value={String(active)} icon={Megaphone} />
+        <StatCard label="Completed" value={String(completed)} icon={CheckCircle2} />
         <StatCard
           label="Committed budget"
           value={money(totalBudget)}
           icon={Wallet}
-          delta={7.1}
           hint={`${creators} creator slots`}
         />
       </div>
@@ -249,10 +268,12 @@ function CampaignsPage() {
                   onSelect: async () => {
                     try {
                       await adminApi.moderateCampaign(r.id, { is_featured: true });
-                      setCampaignsList((all) =>
-                        all.map((c) => (c.id === r.id ? { ...c, isFeatured: true } : c)),
-                      );
-                    } catch {}
+                      saved("Campaign featured", r.title);
+                    } catch (err: any) {
+                      toast.error("Failed to feature campaign", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
                 {
@@ -265,7 +286,12 @@ function CampaignsPage() {
                       setCampaignsList((all) =>
                         all.map((c) => (c.id === r.id ? { ...c, status: "cancelled" } : c)),
                       );
-                    } catch {}
+                      saved("Campaign cancelled", r.title);
+                    } catch (err: any) {
+                      toast.error("Failed to cancel campaign", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
               ]}

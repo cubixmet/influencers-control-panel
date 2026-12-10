@@ -16,6 +16,7 @@ import {
   YAxis,
 } from "recharts";
 import { ArrowDownRight, Repeat, Wallet, TrendingUp } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatCard } from "@/components/admin/StatCard";
@@ -94,6 +95,8 @@ function ReportsPage() {
             latestRefunds: latest.refunds || 0,
             net,
           });
+        } else if (rRes.status === "rejected") {
+          toast.error("Failed to load billing reports");
         }
         if (pRes.status === "fulfilled" && pRes.value) {
           const list = pRes.value.results || (Array.isArray(pRes.value) ? pRes.value : []);
@@ -103,10 +106,14 @@ function ReportsPage() {
               name: p.name,
               audience: p.account_type || p.audience || "General",
               price: (p.price_cents || 0) / 100,
+              features: Array.isArray(p.features_list) ? p.features_list : [],
+              status: p.is_active === false ? "inactive" : "active",
               activeUsers: p.active_subscriptions_count || p.activeUsers || 0,
               monthlyRevenue: ((p.price_cents || 0) * (p.active_subscriptions_count || 0)) / 100,
             })),
           );
+        } else if (pRes.status === "rejected") {
+          toast.error("Failed to load billing plans");
         }
       },
     );
@@ -120,26 +127,19 @@ function ReportsPage() {
       <PageHeader title="Revenue analytics" description="How the platform earns, month by month." />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard label="MRR" value={money(metrics.mrr)} icon={Repeat} delta={11.2} />
+        <StatCard label="MRR" value={money(metrics.mrr)} icon={Repeat} />
         <StatCard
           label="Subscription revenue"
           value={money(metrics.latestSubscription)}
           icon={Wallet}
-          delta={9.4}
         />
         <StatCard
           label="Campaign & services"
           value={money(metrics.latestServices)}
           icon={TrendingUp}
-          delta={14.6}
         />
-        <StatCard
-          label="Refunds"
-          value={money(metrics.latestRefunds)}
-          icon={ArrowDownRight}
-          delta={-2.1}
-        />
-        <StatCard label="Net revenue" value={money(metrics.net)} icon={Wallet} delta={12.8} />
+        <StatCard label="Refunds" value={money(metrics.latestRefunds)} icon={ArrowDownRight} />
+        <StatCard label="Net revenue" value={money(metrics.net)} icon={Wallet} />
       </div>
 
       <div className="grid gap-3 xl:grid-cols-2">

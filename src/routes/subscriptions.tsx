@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, Plus } from "lucide-react";
+import { Check, CreditCard, Plus, Users, Wallet } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatCard } from "@/components/admin/StatCard";
@@ -29,9 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { money } from "@/data/mock";
 import type { Plan } from "@/data/types";
-import { CreditCard, Users, Wallet } from "lucide-react";
 import { adminApi } from "@/lib/admin-api";
-import { planAdminAdapter } from "@/lib/plan-admin-adapter";
 
 export const Route = createFileRoute("/subscriptions")({
   head: () => ({
@@ -50,6 +49,33 @@ export const Route = createFileRoute("/subscriptions")({
   }),
   component: SubscriptionsPage,
 });
+
+function mapPlanFromApi(p: any): Plan {
+  const audienceStr = String(p.audience || p.account_type || "").toUpperCase();
+  const isInfluencer =
+    audienceStr === "INFLUENCER" ||
+    (audienceStr !== "BUSINESS" &&
+      (p.name?.toLowerCase().includes("creator") || p.name?.toLowerCase().includes("influencer")));
+
+  const features = Array.isArray(p.features_list)
+    ? p.features_list.map(String)
+    : Array.isArray(p.features)
+      ? p.features.map(String)
+      : [];
+
+  return {
+    id: String(p.id),
+    name: p.name,
+    audience: isInfluencer ? "Influencer" : "Business",
+    price: (p.price_cents || 0) / 100,
+    status: (p.is_active === false
+      ? "inactive"
+      : (p.status || "active").toLowerCase()) as Plan["status"],
+    features,
+    activeUsers: p.active_subscriptions_count || p.activeUsers || 0,
+    monthlyRevenue: ((p.price_cents || 0) * (p.active_subscriptions_count || 0)) / 100,
+  };
+}
 
 function PlanGrid({
   items,
@@ -129,78 +155,39 @@ function SubscriptionsPage() {
   const [editName, setEditName] = useState("");
   const [editPrice, setEditPrice] = useState("0");
   const [editFeatures, setEditFeatures] = useState("");
-  const [editCustomDomain, setEditCustomDomain] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
 
   // Controlled Add modal fields
   const [newName, setNewName] = useState("");
   const [newAudience, setNewAudience] = useState<"Influencer" | "Business">("Influencer");
   const [newPrice, setNewPrice] = useState("1999");
-  const [newFeatures, setNewFeatures] = useState(
-    "✨ Google Gemini AI Brand Pitch Studio\n🛡️ Verified Creator Badge\n🌐 Custom domain included",
-  );
+  const [newFeatures, setNewFeatures] = useState("");
+  const [createSaving, setCreateSaving] = useState(false);
 
   const openEditor = (p: Plan) => {
     setEditing(p);
     setEditName(p.name);
     setEditPrice(String(p.price));
     setEditFeatures((p.features || []).join("\n"));
-    setEditCustomDomain(p.price > 0);
   };
 
-  useEffect(() => {
-    let active = true;
+  const loadPlans = useCallback(() => {
     adminApi
       .getBillingPlans()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((p: any) => {
-          const audienceStr = String(p.audience || p.account_type || "").toUpperCase();
-          const isInfluencer =
-            audienceStr === "INFLUENCER" ||
-            p.name?.toLowerCase().includes("creator") ||
-            p.name?.toLowerCase().includes("influencer");
-
-          let features = Array.isArray(p.features_list)
-            ? [...p.features_list]
-            : Array.isArray(p.features)
-              ? [...p.features]
-              : ["Standard platform access"];
-
-          // Highlight Gemini AI superpowers for Pro Creator tier
-          if (
-            p.name === "Pro Creator" &&
-            !features.some((f: string) => f.toLowerCase().includes("ai") || f.toLowerCase().includes("gemini"))
-          ) {
-            features = [
-              "✨ Google Gemini AI Brand Pitch Studio",
-              "💬 AI Smart Chat Reply Composer",
-              ...features,
-            ];
-          }
-
-          return {
-            id: p.id,
-            name: p.name,
-            audience: isInfluencer ? "Influencer" : "Business",
-            price: (p.price_cents || 0) / 100,
-            currency: p.currency || "INR",
-            interval: "monthly",
-            status: (p.is_active === false ? "inactive" : (p.status || "active").toLowerCase()) as Plan["status"],
-            features,
-            activeUsers: p.active_subscriptions_count || p.activeUsers || 0,
-            monthlyRevenue: ((p.price_cents || 0) * (p.active_subscriptions_count || 0)) / 100,
-          };
-        });
-        setPlans(mapped);
+        setPlans(list.map(mapPlanFromApi));
       })
-      .catch((err) => {
-        console.warn("Could not load billing plans:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load subscription plans", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
-    return () => {
-      active = false;
-    };
   }, []);
+
+  useEffect(() => {
+    loadPlans();
+  }, [loadPlans]);
 
   const toggle = async (id: string) => {
     const target = plans.find((p) => p.id === id);
@@ -210,8 +197,11 @@ function SubscriptionsPage() {
     try {
       await adminApi.updateBillingPlan(id, { is_active: nextStatus === "active" });
       saved("Plan status updated", `${target.name} is now ${nextStatus}`);
-    } catch {
-      // Retain optimistic preview when offline
+    } catch (err: any) {
+      setPlans((s) => s.map((p) => (p.id === id ? { ...p, status: target.status } : p)));
+      toast.error("Failed to update plan status", {
+        description: err?.response?.data?.detail || err?.message,
+      });
     }
   };
 
@@ -231,13 +221,8 @@ function SubscriptionsPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="MRR" value={money(mrr)} icon={Wallet} delta={11.2} />
-        <StatCard
-          label="Paid accounts"
-          value={paidUsers.toLocaleString("en-IN")}
-          icon={Users}
-          delta={8.6}
-        />
+        <StatCard label="MRR" value={money(mrr)} icon={Wallet} />
+        <StatCard label="Paid accounts" value={paidUsers.toLocaleString("en-IN")} icon={Users} />
         <StatCard
           label="Plans live"
           value={String(plans.filter((p) => p.status === "active").length)}
@@ -247,7 +232,6 @@ function SubscriptionsPage() {
           label="ARPU"
           value={money(Math.round(mrr / Math.max(1, paidUsers)))}
           icon={Wallet}
-          delta={2.4}
         />
       </div>
 
@@ -259,14 +243,14 @@ function SubscriptionsPage() {
         <TabsContent value="Influencer" className="mt-3">
           <PlanGrid
             items={plans.filter((p) => p.audience === "Influencer")}
-            onToggle={toggle}
+            onToggle={(id) => void toggle(id)}
             onEdit={openEditor}
           />
         </TabsContent>
         <TabsContent value="Business" className="mt-3">
           <PlanGrid
             items={plans.filter((p) => p.audience === "Business")}
-            onToggle={toggle}
+            onToggle={(id) => void toggle(id)}
             onEdit={openEditor}
           />
         </TabsContent>
@@ -280,7 +264,7 @@ function SubscriptionsPage() {
               Edit {editing?.audience} · {editing?.name}
             </DialogTitle>
             <DialogDescription>
-              Change pricing and included features for this plan (in-memory frontend preview).
+              Update pricing and included features for this subscription plan.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
@@ -310,13 +294,10 @@ function SubscriptionsPage() {
                 onChange={(e) => setEditFeatures(e.target.value)}
               />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">Custom domain included</span>
-              <Switch checked={editCustomDomain} onCheckedChange={setEditCustomDomain} />
-            </div>
           </div>
           <DialogFooter>
             <Button
+              disabled={editSaving || !editName.trim()}
               onClick={async () => {
                 if (!editing) return;
                 const parsedFeatures = editFeatures
@@ -324,33 +305,28 @@ function SubscriptionsPage() {
                   .map((s) => s.trim())
                   .filter(Boolean);
                 const updatedPrice = Math.max(0, Number(editPrice) || 0);
-                const updatedName = editName.trim() || editing.name;
+                const updatedName = editName.trim();
+                setEditSaving(true);
                 try {
-                  await adminApi.updateBillingPlan(editing.id, {
+                  const res = await adminApi.updateBillingPlan(editing.id, {
                     name: updatedName,
                     price_cents: Math.round(updatedPrice * 100),
-                    features_list: parsedFeatures.length > 0 ? parsedFeatures : editing.features,
+                    features_list: parsedFeatures,
                   });
-                } catch {
-                  // Fallback to local state if offline
+                  const mapped = mapPlanFromApi(res);
+                  setPlans((prev) => prev.map((p) => (p.id === editing.id ? mapped : p)));
+                  saved("Plan updated", `${editing.audience} · ${updatedName}`);
+                  setEditing(null);
+                } catch (err: any) {
+                  toast.error("Failed to update plan", {
+                    description: err?.response?.data?.detail || err?.message,
+                  });
+                } finally {
+                  setEditSaving(false);
                 }
-                setPlans((prev) =>
-                  prev.map((p) =>
-                    p.id === editing.id
-                      ? {
-                          ...p,
-                          name: updatedName,
-                          price: updatedPrice,
-                          features: parsedFeatures.length > 0 ? parsedFeatures : p.features,
-                        }
-                      : p,
-                  ),
-                );
-                saved("Plan updated", `${editing.audience} · ${updatedName}`);
-                setEditing(null);
               }}
             >
-              Save plan
+              {editSaving ? "Saving..." : "Save plan"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -362,7 +338,7 @@ function SubscriptionsPage() {
           <DialogHeader>
             <DialogTitle>Create Subscription Plan</DialogTitle>
             <DialogDescription>
-              Build a new Influencer or Business tier (plug-and-play frontend state).
+              Create a new Influencer or Business subscription tier.
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-3">
@@ -406,6 +382,7 @@ function SubscriptionsPage() {
               <Textarea
                 id="new-features"
                 rows={4}
+                placeholder="Custom domain&#10;Verified badge&#10;Priority support"
                 value={newFeatures}
                 onChange={(e) => setNewFeatures(e.target.value)}
               />
@@ -413,6 +390,7 @@ function SubscriptionsPage() {
           </div>
           <DialogFooter>
             <Button
+              disabled={createSaving || !newName.trim()}
               onClick={async () => {
                 if (!newName.trim()) return;
                 const featuresArr = newFeatures
@@ -420,12 +398,7 @@ function SubscriptionsPage() {
                   .map((s) => s.trim())
                   .filter(Boolean);
                 const priceNum = Math.max(0, Number(newPrice) || 0);
-                let created = planAdminAdapter.createLocalPlan({
-                  name: newName,
-                  audience: newAudience,
-                  price: priceNum,
-                  features: featuresArr,
-                });
+                setCreateSaving(true);
                 try {
                   const res = await adminApi.createBillingPlan({
                     name: newName.trim(),
@@ -436,20 +409,22 @@ function SubscriptionsPage() {
                     features_list: featuresArr,
                     is_active: true,
                   });
-                  if (res?.id) {
-                    created = { ...created, id: String(res.id) };
-                  }
-                } catch {
-                  // Offline fallback uses local plan adapter
+                  const created = mapPlanFromApi(res);
+                  setPlans((prev) => [...prev, created]);
+                  saved("Plan created", `${created.audience} · ${created.name}`);
+                  setNewName("");
+                  setNewFeatures("");
+                  setCreatingOpen(false);
+                } catch (err: any) {
+                  toast.error("Failed to create plan", {
+                    description: err?.response?.data?.detail || err?.message,
+                  });
+                } finally {
+                  setCreateSaving(false);
                 }
-                setPlans((prev) => [...prev, created]);
-                saved("Plan created", `${created.audience} · ${created.name}`);
-                setNewName("");
-                setCreatingOpen(false);
               }}
-              disabled={!newName.trim()}
             >
-              Create plan
+              {createSaving ? "Creating..." : "Create plan"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, ClipboardList, Download, Users, Wallet } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
@@ -58,8 +59,10 @@ function RequirementsPage() {
         }));
         setRequirementsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live requirements:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load requirements", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
@@ -184,15 +187,13 @@ function RequirementsPage() {
           label="Total requirements"
           value={String(requirementsList.length)}
           icon={ClipboardList}
-          delta={8.2}
         />
-        <StatCard label="Open" value={String(openCount)} icon={CheckCircle2} delta={4.1} />
-        <StatCard label="Total applications" value={String(totalApps)} icon={Users} delta={12.5} />
+        <StatCard label="Open" value={String(openCount)} icon={CheckCircle2} />
+        <StatCard label="Total applications" value={String(totalApps)} icon={Users} />
         <StatCard
           label="Total budget"
           value={money(totalBudget)}
           icon={Wallet}
-          delta={6.3}
           hint={`${totalNeeded} creators needed`}
         />
       </div>
@@ -242,8 +243,12 @@ function RequirementsPage() {
                       setRequirementsList((all) =>
                         all.map((x) => (x.id === r.id ? { ...x, status: "featured" } : x)),
                       );
-                    } catch {}
-                    saved("Requirement featured", r.title);
+                      saved("Requirement featured", r.title);
+                    } catch (err: any) {
+                      toast.error("Failed to feature requirement", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
                 {
@@ -254,8 +259,12 @@ function RequirementsPage() {
                       setRequirementsList((all) =>
                         all.map((x) => (x.id === r.id ? { ...x, status: "hidden" } : x)),
                       );
-                    } catch {}
-                    saved("Requirement hidden", r.title);
+                      saved("Requirement hidden", r.title);
+                    } catch (err: any) {
+                      toast.error("Failed to hide requirement", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
                 {
@@ -266,8 +275,12 @@ function RequirementsPage() {
                       setRequirementsList((all) =>
                         all.map((x) => (x.id === r.id ? { ...x, status: "closed" } : x)),
                       );
-                    } catch {}
-                    saved("Requirement closed", r.title);
+                      saved("Requirement closed", r.title);
+                    } catch (err: any) {
+                      toast.error("Failed to close requirement", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
               ]}

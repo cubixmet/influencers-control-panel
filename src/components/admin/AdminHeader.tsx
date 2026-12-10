@@ -12,7 +12,7 @@ import {
   BadgeCheck,
 } from "lucide-react";
 import { toast } from "sonner";
-import { clearSession, getSession } from "@/lib/auth";
+import { clearSession, getSession, type StaffSession } from "@/lib/auth";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -43,15 +43,16 @@ const QUICK_ACTIONS = [
 export function AdminHeader() {
   const navigate = useNavigate();
   const [notifs, setNotifs] = useState<NotificationItem[]>([]);
-  const session = getSession() || {
-    name: "Admin Staff",
-    email: "admin@influencers.com",
-    role: "Administrator",
-    mfa: true,
-  };
+  const [session, setSessionState] = useState<StaffSession | null>(() => getSession());
 
   useEffect(() => {
     let active = true;
+    authService
+      .fetchCurrentUser()
+      .then((me) => {
+        if (active && me) setSessionState(me);
+      })
+      .catch(() => {});
     adminApi
       .getNotifications()
       .then((res: any) => {
@@ -74,6 +75,10 @@ export function AdminHeader() {
       active = false;
     };
   }, []);
+
+  const displayName = session?.name || session?.email || "";
+  const displayRole = session?.role || "";
+  const displayEmail = session?.email || "";
 
   const unread = notifs.filter((n) => n.status !== "draft").length;
 
@@ -154,15 +159,15 @@ export function AdminHeader() {
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button className="flex shrink-0 items-center gap-1.5 rounded-lg p-1 sm:px-1.5 sm:py-1 transition-colors hover:bg-muted">
-              <UserAvatar name={session.name} size={28} />
+              <UserAvatar name={displayName || "S"} size={28} />
               <span className="hidden text-left leading-tight lg:block">
-                <span className="block text-xs font-semibold">{session.name}</span>
-                <span className="block text-[11px] text-muted-foreground">{session.role}</span>
+                <span className="block text-xs font-semibold">{displayName}</span>
+                <span className="block text-[11px] text-muted-foreground">{displayRole}</span>
               </span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-52">
-            <DropdownMenuLabel>{session.email}</DropdownMenuLabel>
+            <DropdownMenuLabel>{displayEmail || "Signed in"}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuItem asChild>
               <Link to="/settings">Platform settings</Link>
@@ -175,8 +180,8 @@ export function AdminHeader() {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              onSelect={() => {
-                authService.LogOut();
+              onSelect={async () => {
+                await authService.LogOut();
                 clearSession();
                 toast.success("Signed out");
                 void navigate({ to: "/login", replace: true });

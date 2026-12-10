@@ -20,7 +20,8 @@ export const Route = createFileRoute("/chat-safety")({
       { title: "Chat Safety Monitor — Influencers.com SaaS Manager" },
       {
         name: "description",
-        content: "Monitor blocked contact sharing, phone number leaks, and off-platform bypass attempts.",
+        content:
+          "Monitor blocked contact sharing, phone number leaks, and off-platform bypass attempts.",
       },
     ],
   }),
@@ -40,13 +41,26 @@ function ChatSafetyPage() {
   const [tab, setTab] = useState<"ALL" | SafetyAlertStatus>("ALL");
 
   useEffect(() => {
-    void chatSafetyAdapter.listAlerts().then(setAlerts);
+    chatSafetyAdapter
+      .listAlerts()
+      .then(setAlerts)
+      .catch((err: any) => {
+        toast.error("Failed to load safety alerts", {
+          description: err?.response?.data?.detail || err?.message,
+        });
+      });
   }, []);
 
   const handleAction = async (id: string, status: SafetyAlertStatus, label: string) => {
-    const updated = await chatSafetyAdapter.updateAlertStatus(id, status);
-    setAlerts(updated);
-    toast.success(`Alert marked as ${label}`);
+    try {
+      const updated = await chatSafetyAdapter.updateAlertStatus(id, status);
+      setAlerts((prev) => prev.map((a) => (a.id === id ? updated : a)));
+      toast.success(`Alert marked as ${label}`);
+    } catch (err: any) {
+      toast.error("Failed to update safety alert", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    }
   };
 
   const flaggedCount = alerts.filter((a) => a.status === "FLAGGED").length;

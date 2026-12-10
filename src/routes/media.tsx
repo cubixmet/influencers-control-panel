@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { adminApi } from "@/lib/admin-api";
-import { media } from "@/data/mock";
+import { getCdnBaseUrl } from "@/lib/api-client";
 import type { MediaItem } from "@/data/types";
 
 export const Route = createFileRoute("/media")({
@@ -42,11 +42,14 @@ export const Route = createFileRoute("/media")({
 
 const mb = (kb: number) => `${(kb / 1024).toFixed(1)} MB`;
 
-const cdnUrl = (m: MediaItem) =>
-  `https://cdn.influencers.com/media/${m.id.toLowerCase()}/${m.name}`;
+const resolveAssetUrl = (m: MediaItem) => {
+  if (m.cdnUrl) return m.cdnUrl;
+  const cdnBase = getCdnBaseUrl();
+  return cdnBase ? `${cdnBase}/media/${m.id.toLowerCase()}/${m.name}` : "";
+};
 
 function MediaPage() {
-  const [rows, setRows] = useState<MediaItem[]>(media);
+  const [rows, setRows] = useState<MediaItem[]>([]);
   const [preview, setPreview] = useState<MediaItem | null>(null);
   const [deleting, setDeleting] = useState<MediaItem | null>(null);
 
@@ -56,21 +59,24 @@ function MediaPage() {
       try {
         const data = await adminApi.getMediaAssets();
         const results = Array.isArray(data) ? data : data?.results || [];
-        if (mounted && results.length > 0) {
+        if (mounted) {
           const mapped: MediaItem[] = results.map((m: any) => ({
             id: String(m.id),
             name: m.file_name || "untitled",
             type: (m.file_type || "image").toLowerCase() as MediaItem["type"],
             creator: m.uploader_name || m.uploader_email || "Creator",
-            size: m.size_kb || Math.round((m.file_size_bytes || 0) / 1024) || 100,
-            uploaded: m.created_at
-              ? new Date(m.created_at).toISOString().split("T")[0]
-              : new Date().toISOString().split("T")[0],
+            size: m.size_kb || Math.round((m.file_size_bytes || 0) / 1024) || 0,
+            uploaded: m.created_at ? new Date(m.created_at).toISOString().split("T")[0] : "—",
+            cdnUrl: m.cdn_url || "",
           }));
           setRows(mapped);
         }
-      } catch (err) {
-        console.warn("Could not load backend media assets, using fallback:", err);
+      } catch (err: any) {
+        if (mounted) {
+          toast.error("Failed to load media assets", {
+            description: err?.response?.data?.detail || err?.message,
+          });
+        }
       }
     };
     void loadMediaAssets();
@@ -80,9 +86,14 @@ function MediaPage() {
   }, []);
 
   const copy = async (m: MediaItem) => {
+    const url = resolveAssetUrl(m);
+    if (!url) {
+      toast.error("No CDN URL available for this asset");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(cdnUrl(m));
-      toast.success("CDN URL copied", { description: cdnUrl(m) });
+      await navigator.clipboard.writeText(url);
+      toast.success("CDN URL copied", { description: url });
     } catch {
       toast.error("Couldn't access the clipboard");
     }
@@ -163,9 +174,9 @@ function MediaPage() {
       />
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Files" value={String(rows.length)} icon={ImageIcon} delta={7.6} />
-        <StatCard label="Images" value={String(images)} icon={ImageIcon} delta={5.1} />
-        <StatCard label="Videos" value={String(videos)} icon={FileVideo} delta={12.9} />
+        <StatCard label="Files" value={String(rows.length)} icon={ImageIcon} />
+        <StatCard label="Images" value={String(images)} icon={ImageIcon} />
+        <StatCard label="Videos" value={String(videos)} icon={FileVideo} />
         <StatCard
           label="Storage used"
           value={`${(totalKb / 1024 / 1024).toFixed(2)} GB`}
@@ -225,8 +236,14 @@ function MediaPage() {
           </DialogHeader>
           {preview && (
             <>
-              <div className="grid aspect-video place-items-center rounded-lg border border-border bg-muted text-muted-foreground">
-                {preview.type === "video" ? (
+              <div className="grid aspect-video place-items-center overflow-hidden rounded-lg border border-border bg-muted text-muted-foreground">
+                {resolveAssetUrl(preview) && preview.type !== "video" ? (
+                  <img
+                    src={resolveAssetUrl(preview)}
+                    alt={preview.name}
+                    className="h-full w-full object-contain"
+                  />
+                ) : preview.type === "video" ? (
                   <FileVideo className="size-12" />
                 ) : (
                   <ImageIcon className="size-12" />
@@ -245,9 +262,11 @@ function MediaPage() {
                   </div>
                 ))}
               </dl>
-              <p className="num truncate rounded-md bg-muted px-3 py-2 text-xs">
-                {cdnUrl(preview)}
-              </p>
+              {resolveAssetUrl(preview) && (
+                <p className="num truncate rounded-md bg-muted px-3 py-2 text-xs">
+                  {resolveAssetUrl(preview)}
+                </p>
+              )}
             </>
           )}
           <DialogFooter className="gap-2">
@@ -274,12 +293,14 @@ function MediaPage() {
           if (!deleting) return;
           try {
             await adminApi.deleteMediaAsset(deleting.id);
-          } catch (err) {
-            console.warn("Backend deleteMediaAsset failed (using optimistic delete):", err);
+            setRows((rs) => rs.filter((m) => m.id !== deleting.id));
+            setPreview(null);
+            saved("File deleted", deleting.name);
+          } catch (err: any) {
+            toast.error("Failed to delete file", {
+              description: err?.response?.data?.detail || err?.message,
+            });
           }
-          setRows((rs) => rs.filter((m) => m.id !== deleting.id));
-          setPreview(null);
-          saved("File deleted", deleting.name);
         }}
       />
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Globe, MousePointerClick, Layers } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
@@ -11,6 +12,7 @@ import { saved } from "@/components/admin/Dialogs";
 import { compact } from "@/data/mock";
 import type { Website } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
+import { getPublicDomain, getPublicPortfolioUrl } from "@/lib/api-client";
 
 export const Route = createFileRoute("/websites")({
   head: () => ({
@@ -43,22 +45,26 @@ function WebsitesPage() {
       .then((res: any) => {
         if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
+        const publicDomain = getPublicDomain();
         const mapped = list.map((w: any) => ({
-          id: w.id,
+          id: String(w.id),
           creator: w.creator_name || w.creator || "Creator",
-          creatorId: w.creator_id || w.creatorId || "",
-          url: w.url || `https://${w.subdomain || "creator"}.influencers.com`,
+          creatorId: String(w.creator_id || w.creatorId || ""),
+          url: w.url || w.public_url || w.full_url || getPublicPortfolioUrl(w.subdomain) || "",
           template: w.theme || w.template || "Standard",
           status: (w.status || "published").toLowerCase() as Website["status"],
-          domain: w.custom_domain || w.domain || `${w.subdomain || "creator"}.influencers.com`,
-          visitors: w.page_views || w.visitors || 0,
-          created: w.created_at ? new Date(w.created_at).toLocaleDateString() : "Recent",
-          updated: w.updated_at ? new Date(w.updated_at).toLocaleDateString() : "Recent",
+          domain:
+            w.custom_domain || w.domain || (w.subdomain ? `${w.subdomain}.${publicDomain}` : "—"),
+          visitors: w.page_views || w.visitors_count || w.visitors || 0,
+          created: w.created_at ? new Date(w.created_at).toLocaleDateString() : "—",
+          updated: w.updated_at ? new Date(w.updated_at).toLocaleDateString() : "—",
         }));
         setWebsitesList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live websites:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load websites", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
@@ -137,19 +143,9 @@ function WebsitesPage() {
       />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-        <StatCard
-          label="Total websites"
-          value={String(websitesList.length)}
-          icon={Globe}
-          delta={9.8}
-        />
-        <StatCard label="Published" value={String(published)} icon={Layers} delta={6.3} />
-        <StatCard
-          label="Visitors (30d)"
-          value={compact(visitors)}
-          icon={MousePointerClick}
-          delta={18.2}
-        />
+        <StatCard label="Total websites" value={String(websitesList.length)} icon={Globe} />
+        <StatCard label="Published" value={String(published)} icon={Layers} />
+        <StatCard label="Visitors (30d)" value={compact(visitors)} icon={MousePointerClick} />
       </div>
 
       <div className="w-full overflow-x-auto">
@@ -187,8 +183,12 @@ function WebsitesPage() {
                       setWebsitesList((all) =>
                         all.map((x) => (x.id === r.id ? { ...x, status: "suspended" } : x)),
                       );
-                    } catch {}
-                    saved("Website suspended", r.url);
+                      saved("Website suspended", r.url);
+                    } catch (err: any) {
+                      toast.error("Failed to suspend website", {
+                        description: err?.response?.data?.detail || err?.message,
+                      });
+                    }
                   },
                 },
               ]}

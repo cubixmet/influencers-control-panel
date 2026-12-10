@@ -1,10 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ArrowDown, ArrowUp, Plus } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { StatusBadge } from "@/components/admin/StatusBadge";
-import { mockAction } from "@/components/admin/ActionMenu";
+import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,7 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { categories as seedCategories } from "@/data/mock";
 import type { Category } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 
@@ -41,82 +41,111 @@ export const Route = createFileRoute("/categories")({
 
 function CategoriesPage() {
   const [items, setItems] = useState<Category[]>([]);
-
-  const loadCategories = () => {
-    adminApi
-      .getCategories()
-      .then((res: any) => {
-        const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((c: any, i: number) => ({
-          id: c.id,
-          name: c.name,
-          slug: c.slug || c.name.toLowerCase().replace(/\s+/g, "-"),
-          creators: c.creator_count || c.creators || 0,
-          order: c.order || i + 1,
-          status: (c.status || "active").toLowerCase() as Category["status"],
-        }));
-        setItems(mapped);
-      })
-      .catch((err) => {
-        console.warn("Could not load live categories:", err);
-      });
-  };
-
-  useEffect(() => {
-    loadCategories();
-  }, []);
-
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
   const [name, setName] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  const move = (index: number, dir: -1 | 1) => {
-    const next = [...items];
+  const loadCategories = useCallback(async () => {
+    try {
+      const res = await adminApi.getCategories();
+      const list = res?.results || (Array.isArray(res) ? res : []);
+      const mapped: Category[] = list.map((c: any, i: number) => ({
+        id: String(c.id),
+        name: c.name,
+        slug: c.slug || c.name.toLowerCase().replace(/\s+/g, "-"),
+        creators: c.creator_count ?? c.creators ?? 0,
+        order: c.order ?? i + 1,
+        status: (c.is_active === false
+          ? "inactive"
+          : (c.status || "active").toLowerCase()) as Category["status"],
+      }));
+      setItems(mapped);
+    } catch (err: any) {
+      toast.error("Failed to load categories", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadCategories();
+  }, [loadCategories]);
+
+  const move = async (index: number, dir: -1 | 1) => {
     const target = index + dir;
-    if (target < 0 || target >= next.length) return;
+    if (target < 0 || target >= items.length) return;
+    const prev = items;
+    const next = [...items];
     const a = next[index]!;
     const b = next[target]!;
     next[index] = b;
     next[target] = a;
-    setItems(next.map((c, i) => ({ ...c, order: i + 1 })));
+    const reindexed = next.map((c, i) => ({ ...c, order: i + 1 }));
+    setItems(reindexed);
+
+    try {
+      await adminApi.reorderCategories(reindexed.map((c) => ({ id: c.id, order: c.order })));
+      saved("Category order updated");
+    } catch (err: any) {
+      setItems(prev);
+      toast.error("Failed to reorder categories", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    }
   };
 
-  const toggle = (id: string) =>
-    setItems((s) =>
-      s.map((c) =>
-        c.id === id ? { ...c, status: c.status === "active" ? "inactive" : "active" } : c,
-      ),
-    );
+  const toggle = async (cat: Category) => {
+    const nextActive = cat.status !== "active";
+    const nextStatus: Category["status"] = nextActive ? "active" : "inactive";
+    setItems((s) => s.map((c) => (c.id === cat.id ? { ...c, status: nextStatus } : c)));
+
+    try {
+      await adminApi.updateCategory(cat.id, { is_active: nextActive });
+      saved(nextActive ? "Category enabled" : "Category disabled", cat.name);
+    } catch (err: any) {
+      setItems((s) => s.map((c) => (c.id === cat.id ? { ...c, status: cat.status } : c)));
+      toast.error("Failed to update category", {
+        description: err?.response?.data?.detail || err?.message,
+      });
+    }
+  };
 
   const save = async () => {
     const value = name.trim();
     if (!value) return;
-    if (editing) {
-      setItems((s) => s.map((c) => (c.id === editing.id ? { ...c, name: value } : c)));
-    } else {
-      try {
+    const slug = value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    setSaving(true);
+    try {
+      if (editing) {
+        await adminApi.updateCategory(editing.id, { name: value, slug });
+        saved("Category updated", value);
+      } else {
         await adminApi.createCategory({
           name: value,
-          slug: value.toLowerCase().replace(/\s+/g, "-"),
+          slug,
+          order: items.length + 1,
         });
-        loadCategories();
-      } catch {
-        setItems((s) => [
-          ...s,
-          {
-            id: `CAT-${8100 + s.length}`,
-            name: value,
-            slug: value.toLowerCase().replace(/\s+/g, "-"),
-            creators: 0,
-            order: s.length + 1,
-            status: "active",
-          },
-        ]);
+        saved("Category created", value);
       }
+      setOpen(false);
+      setEditing(null);
+      setName("");
+      await loadCategories();
+    } catch (err: any) {
+      toast.error("Failed to save category", {
+        description:
+          err?.response?.data?.detail ||
+          err?.response?.data?.name?.[0] ||
+          err?.response?.data?.slug?.[0] ||
+          err?.message,
+      });
+    } finally {
+      setSaving(false);
     }
-    setOpen(false);
-    setEditing(null);
-    setName("");
   };
 
   return (
@@ -154,7 +183,8 @@ function CategoriesPage() {
                 variant="ghost"
                 size="icon"
                 className="size-6"
-                onClick={() => move(i, -1)}
+                disabled={i === 0}
+                onClick={() => void move(i, -1)}
                 aria-label="Move up"
               >
                 <ArrowUp className="size-3.5" />
@@ -163,7 +193,8 @@ function CategoriesPage() {
                 variant="ghost"
                 size="icon"
                 className="size-6"
-                onClick={() => move(i, 1)}
+                disabled={i === items.length - 1}
+                onClick={() => void move(i, 1)}
                 aria-label="Move down"
               >
                 <ArrowDown className="size-3.5" />
@@ -172,7 +203,7 @@ function CategoriesPage() {
             <div className="flex flex-col items-end gap-1">
               <Switch
                 checked={c.status === "active"}
-                onCheckedChange={() => toggle(c.id)}
+                onCheckedChange={() => void toggle(c)}
                 aria-label="Enabled"
               />
               <Button
@@ -210,7 +241,9 @@ function CategoriesPage() {
             />
           </div>
           <DialogFooter>
-            <Button onClick={save}>{editing ? "Save changes" : "Add category"}</Button>
+            <Button disabled={saving || !name.trim()} onClick={() => void save()}>
+              {saving ? "Saving..." : editing ? "Save changes" : "Add category"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Download, Monitor } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
@@ -39,20 +40,24 @@ function AuditLogsPage() {
         if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
         const mapped = list.map((l: any) => ({
-          id: l.id,
-          datetime: l.created_at ? new Date(l.created_at).toLocaleString() : "Recent",
-          admin: l.admin_name || l.admin_email || "System Admin",
+          id: String(l.id),
+          datetime: l.created_at ? new Date(l.created_at).toLocaleString() : "—",
+          admin: l.admin_email || l.admin_name || "System Admin",
           action: l.action || "Action",
-          entity: l.target_model || l.entity || "Entity",
-          entityId: l.target_object_id || l.entityId || "N/A",
-          ip: l.ip_address || l.ip || "127.0.0.1",
-          device: l.user_agent ? l.user_agent.slice(0, 20) : "Browser",
-          result: (l.status === "FAILED" ? "failed" : "success") as AuditLog["result"],
+          entity: l.entity || l.target_model || "Entity",
+          entityId: l.entity_id || l.target_object_id || "—",
+          ip: l.ip_address || l.ip || "—",
+          device: l.user_agent ? l.user_agent.slice(0, 20) : "—",
+          result: ((l.result || l.status || "SUCCESS").toUpperCase() === "FAILED"
+            ? "failed"
+            : "success") as AuditLog["result"],
         }));
         setLogsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live audit logs:", err);
+      .catch((err: any) => {
+        toast.error("Failed to load audit logs", {
+          description: err?.response?.data?.detail || err?.message,
+        });
       });
     return () => {
       active = false;
