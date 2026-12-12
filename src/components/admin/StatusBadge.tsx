@@ -17,6 +17,8 @@ const MAP: Record<string, keyof typeof TONES> = {
   paid: "success",
   resolved: "success",
   completed: "success",
+  success: "success",
+  matched: "success",
   "domain connected": "success",
   featured: "accent",
   pending: "warning",
@@ -25,6 +27,8 @@ const MAP: Record<string, keyof typeof TONES> = {
   applications: "warning",
   "info requested": "warning",
   scheduled: "warning",
+  flagged: "warning",
+  warned: "warning",
   open: "info",
   "in progress": "info",
   shortlisted: "info",
@@ -35,6 +39,8 @@ const MAP: Record<string, keyof typeof TONES> = {
   rejected: "danger",
   cancelled: "danger",
   urgent: "danger",
+  restricted: "danger",
+  missing: "danger",
   high: "warning",
   medium: "info",
   low: "neutral",
@@ -44,6 +50,9 @@ const MAP: Record<string, keyof typeof TONES> = {
   hidden: "neutral",
   closed: "neutral",
   refunded: "neutral",
+  dismissed: "neutral",
+  none: "neutral",
+  "not funded": "neutral",
 };
 
 export function StatusBadge({ value, className }: { value: string; className?: string }) {

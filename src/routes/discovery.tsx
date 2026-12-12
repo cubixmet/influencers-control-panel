@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ClientOnly } from "@tanstack/react-router";
-import { BadgeCheck, Columns2, List, Map as MapIcon, SlidersHorizontal } from "lucide-react";
+import { AlertCircle, BadgeCheck, Columns2, List, Map as MapIcon, SlidersHorizontal, X } from "lucide-react";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { UserAvatar } from "@/components/admin/UserAvatar";
@@ -15,7 +15,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CATEGORY_NAMES, COUNTRY_OPTIONS, LANGUAGE_OPTIONS, compact } from "@/data/mock";
 import { distanceKm, placeLabel } from "@/data/geo";
@@ -77,11 +78,14 @@ function FilterSelect({
   onChange: (v: string) => void;
   options: { v: string; l: string }[];
 }) {
+  const id = `discovery-filter-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
   return (
     <div className="grid gap-1.5">
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
+        {label}
+      </Label>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-9">
+        <SelectTrigger id={id} className="h-9">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -104,6 +108,8 @@ const anyOf = (label: string, list: string[]) => [
 function DiscoveryPage() {
   const [influencersList, setInfluencersList] = useState<Influencer[]>([]);
   const [platformsList, setPlatformsList] = useState<SocialPlatform[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [loc, setLoc] = useState<PickedLocation | null>(null);
   const [radius, setRadius] = useState("50");
   const [country, setCountry] = useState(ANY);
@@ -116,61 +122,87 @@ function DiscoveryPage() {
   const [mobileMap, setMobileMap] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled([adminApi.getInfluencers(), adminApi.getSocialPlatforms()]).then(
-      ([iRes, pRes]) => {
-        if (!active) return;
-        if (iRes.status === "fulfilled") {
-          const raw = iRes.value?.results || (Array.isArray(iRes.value) ? iRes.value : []);
-          const list = raw.map((item: any) => ({
-            ...item,
-            id: String(item.id),
-            name: item.name || item.display_name || item.handle || "Creator",
-            avatar: item.avatar || item.photo_url || "",
-            categories:
-              Array.isArray(item.categories) && item.categories.length > 0
-                ? item.categories
-                : ["General"],
-            location: {
-              city: item.location?.city || item.primary_city || "Mumbai",
-              country: item.location?.country || "India",
-              countryCode: item.location?.countryCode || "IN",
-              lat: typeof item.location?.lat === "number" ? item.location.lat : 19.076,
-              lng: typeof item.location?.lng === "number" ? item.location.lng : 72.8777,
-              currency: item.location?.currency || "INR",
-              languages: item.location?.languages || ["English"],
-              district: item.location?.district || "",
-              region: item.location?.region || "",
-            },
-            serviceLocations:
-              Array.isArray(item.serviceLocations) && item.serviceLocations.length > 0
-                ? item.serviceLocations
-                : ["Worldwide"],
-            languages:
-              Array.isArray(item.languages) && item.languages.length > 0
-                ? item.languages
-                : ["English"],
-            platforms:
-              Array.isArray(item.platforms) && item.platforms.length > 0
-                ? item.platforms
-                : ["Instagram"],
-            followers: item.followers || 0,
-            engagement: typeof item.engagement === "number" ? item.engagement : 3.5,
-            verification: (item.verification || "unverified").toLowerCase(),
-          }));
-          setInfluencersList(list);
-        }
-        if (pRes.status === "fulfilled") {
-          const list = pRes.value?.results || (Array.isArray(pRes.value) ? pRes.value : []);
-          setPlatformsList(list);
-        }
-      },
-    );
-    return () => {
-      active = false;
-    };
+  const hasFilters =
+    Boolean(loc) ||
+    radius !== "50" ||
+    country !== ANY ||
+    category !== ANY ||
+    language !== ANY ||
+    platform !== ANY ||
+    followers !== "0" ||
+    verified !== ANY;
+
+  const clearFilters = () => {
+    setLoc(null);
+    setRadius("50");
+    setCountry(ANY);
+    setCategory(ANY);
+    setLanguage(ANY);
+    setPlatform(ANY);
+    setFollowers("0");
+    setVerified(ANY);
+  };
+
+  const loadDiscovery = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [iRes, pRes] = await Promise.allSettled([
+        adminApi.getInfluencers(),
+        adminApi.getSocialPlatforms(),
+      ]);
+      if (iRes.status === "rejected") {
+        setError("Failed to load creators for map discovery.");
+      }
+      if (iRes.status === "fulfilled") {
+        const raw = iRes.value?.results || (Array.isArray(iRes.value) ? iRes.value : []);
+        const list = raw.map((item: any) => ({
+          ...item,
+          id: String(item.id),
+          name: item.name || item.display_name || item.handle || "Creator",
+          avatar: item.avatar || item.photo_url || "",
+          categories:
+            Array.isArray(item.categories) && item.categories.length > 0 ? item.categories : [],
+          location: {
+            city: item.location?.city || item.primary_city || "—",
+            country: item.location?.country || "—",
+            countryCode: item.location?.countryCode || "",
+            lat: typeof item.location?.lat === "number" ? item.location.lat : 0,
+            lng: typeof item.location?.lng === "number" ? item.location.lng : 0,
+            currency: item.location?.currency || "INR",
+            languages: Array.isArray(item.location?.languages) ? item.location.languages : [],
+            district: item.location?.district || "",
+            region: item.location?.region || "",
+          },
+          serviceLocations:
+            Array.isArray(item.serviceLocations) && item.serviceLocations.length > 0
+              ? item.serviceLocations
+              : [],
+          languages:
+            Array.isArray(item.languages) && item.languages.length > 0
+              ? item.languages
+              : Array.isArray(item.location?.languages)
+                ? item.location.languages
+                : [],
+          platforms: Array.isArray(item.platforms) ? item.platforms : [],
+          followers: item.followers || 0,
+          engagement: typeof item.engagement === "number" ? item.engagement : 0,
+          verification: (item.verification || "unverified").toLowerCase(),
+        }));
+        setInfluencersList(list);
+      }
+      if (pRes.status === "fulfilled") {
+        const list = pRes.value?.results || (Array.isArray(pRes.value) ? pRes.value : []);
+        setPlatformsList(list);
+      }
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadDiscovery();
+  }, [loadDiscovery]);
 
   const results = useMemo(
     () =>
@@ -269,6 +301,11 @@ function DiscoveryPage() {
           { v: "unverified", l: "Unverified" },
         ]}
       />
+      {hasFilters && (
+        <Button type="button" variant="ghost" size="sm" className="gap-1.5" onClick={clearFilters}>
+          <X className="size-3.5" /> Clear filters
+        </Button>
+      )}
     </div>
   );
 
@@ -287,41 +324,69 @@ function DiscoveryPage() {
 
   const list = (
     <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
-      {results.map((i) => (
-        <Link
-          key={i.id}
-          to="/influencers/$id"
-          params={{ id: i.id }}
-          className={cn(
-            "panel flex items-center gap-3 p-3 transition-colors hover:border-primary/50",
-            selected === i.id && "border-primary ring-1 ring-primary",
+      {loading ? (
+        Array.from({ length: 4 }, (_, idx) => (
+          <div key={`dsk-${idx}`} className="panel flex items-center gap-3 p-3">
+            <Skeleton className="size-10 rounded-full" />
+            <div className="flex-1 space-y-1.5">
+              <Skeleton className="h-4 w-36" />
+              <Skeleton className="h-3 w-48" />
+            </div>
+            <Skeleton className="h-5 w-14" />
+          </div>
+        ))
+      ) : (
+        <>
+          {results.map((i) => (
+            <Link
+              key={i.id}
+              to="/influencers/$id"
+              params={{ id: i.id }}
+              className={cn(
+                "panel flex items-center gap-3 p-3 transition-colors hover:border-primary/50",
+                selected === i.id && "border-primary ring-1 ring-primary",
+              )}
+            >
+              <UserAvatar name={i.name} src={i.avatar} size={40} />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-1 truncate text-sm font-semibold">
+                  {i.name}
+                  {i.verification === "verified" && <BadgeCheck className="size-3.5 text-primary" />}
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {(Array.isArray(i.categories) && i.categories.length > 0
+                    ? i.categories
+                    : ["General"]
+                  ).join(", ")}{" "}
+                  · {i.location?.city ? placeLabel(i.location) : "Global"}
+                </p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  Available:{" "}
+                  {(Array.isArray(i.serviceLocations) && i.serviceLocations.length > 0
+                    ? i.serviceLocations
+                    : ["Worldwide"]
+                  ).join(" · ")}
+                </p>
+              </div>
+              <div className="text-right">
+                <p className="num text-sm font-bold">{compact(i.followers || 0)}</p>
+                <p className="num text-[11px] text-muted-foreground">
+                  {i.engagement > 0 ? `${i.engagement}% eng.` : "—"}
+                </p>
+              </div>
+            </Link>
+          ))}
+          {results.length === 0 && (
+            <div className="panel flex flex-col items-center gap-2 p-8 text-center text-sm text-muted-foreground">
+              <p>No creators match. Try a larger radius or another location.</p>
+              {hasFilters && (
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  <X className="size-3.5" /> Clear filters
+                </Button>
+              )}
+            </div>
           )}
-        >
-          <UserAvatar name={i.name} src={i.avatar} size={40} />
-          <div className="min-w-0 flex-1">
-            <p className="flex items-center gap-1 truncate text-sm font-semibold">
-              {i.name}
-              {i.verification === "verified" && <BadgeCheck className="size-3.5 text-primary" />}
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              {(Array.isArray(i.categories) ? i.categories : ["General"]).join(", ")} ·{" "}
-              {i.location?.city ? placeLabel(i.location) : "Global"}
-            </p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              Available:{" "}
-              {(Array.isArray(i.serviceLocations) ? i.serviceLocations : ["Worldwide"]).join(" · ")}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="num text-sm font-bold">{compact(i.followers || 0)}</p>
-            <p className="num text-[11px] text-muted-foreground">{i.engagement ?? 3.5}% eng.</p>
-          </div>
-        </Link>
-      ))}
-      {results.length === 0 && (
-        <div className="panel p-8 text-center text-sm text-muted-foreground">
-          No creators match. Try a larger radius or another location.
-        </div>
+        </>
       )}
     </div>
   );
@@ -330,13 +395,13 @@ function DiscoveryPage() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Creator Map"
-        description="Discover influencers anywhere in the world. Demo data spans several markets, including Kerala."
+        description="Discover influencers anywhere in the world by location, radius and audience filters."
         actions={
           <ToggleGroup
             type="single"
             value={view}
             onValueChange={(v) => v && setView(v as typeof view)}
-            className="hidden rounded-md border border-border md:flex"
+            className="hidden rounded-md border border-border lg:flex"
           >
             <ToggleGroupItem value="list" aria-label="List view">
               <List className="size-4" />
@@ -351,8 +416,23 @@ function DiscoveryPage() {
         }
       />
 
+      {error && (
+        <div
+          className="panel flex flex-wrap items-center justify-between gap-2 border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm"
+          role="alert"
+        >
+          <div className="flex items-center gap-2 text-destructive">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void loadDiscovery()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Mobile controls */}
-      <div className="flex items-center gap-2 md:hidden">
+      <div className="flex items-center gap-2 lg:hidden">
         <div className="flex-1">
           <LocationSearch value={loc} onChange={setLoc} />
         </div>
@@ -366,7 +446,14 @@ function DiscoveryPage() {
             <SheetHeader>
               <SheetTitle>Filters</SheetTitle>
             </SheetHeader>
-            <div className="p-4">{filters}</div>
+            <div className="p-4">
+              {filters}
+              <div className="mt-4 flex justify-end">
+                <SheetClose asChild>
+                  <Button size="sm">Done</Button>
+                </SheetClose>
+              </div>
+            </div>
           </SheetContent>
         </Sheet>
         <Button
@@ -385,7 +472,7 @@ function DiscoveryPage() {
       </p>
 
       {/* Mobile body */}
-      <div className="md:hidden">
+      <div className="lg:hidden">
         {mobileMap ? (
           <div className="h-[65vh] overflow-hidden rounded-lg border border-border">{map}</div>
         ) : (
@@ -394,7 +481,7 @@ function DiscoveryPage() {
       </div>
 
       {/* Desktop body */}
-      <div className="hidden gap-4 md:grid md:grid-cols-[240px_1fr]">
+      <div className="hidden gap-4 lg:grid lg:grid-cols-[240px_1fr]">
         <aside className="panel h-fit p-4">{filters}</aside>
         <div className={cn("grid gap-4", view === "split" && "xl:grid-cols-[1fr_380px]")}>
           {view !== "list" && (

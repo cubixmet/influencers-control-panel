@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 export function UserAvatar({
@@ -11,12 +12,21 @@ export function UserAvatar({
   size?: number;
   className?: string;
 }) {
-  const initials = name
-    .split(" ")
-    .slice(0, 2)
-    .map((p) => p[0])
-    .join("")
-    .toUpperCase();
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [src]);
+
+  const initials =
+    name
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0])
+      .join("")
+      .toUpperCase() || "?";
 
   return (
     <span
@@ -26,8 +36,14 @@ export function UserAvatar({
       )}
       style={{ width: size, height: size }}
     >
-      {src ? (
-        <img src={src} alt={name} className="size-full object-cover" loading="lazy" />
+      {src && !imgError ? (
+        <img
+          src={src}
+          alt={name || "User"}
+          onError={() => setImgError(true)}
+          className="size-full object-cover"
+          loading="lazy"
+        />
       ) : (
         initials
       )}

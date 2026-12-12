@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { MapPin, Search, X } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
-import { DEMO_PLACES } from "@/data/geo";
+import { apiClient } from "@/lib/api-client";
 
 export interface PickedLocation {
   label: string;
@@ -12,7 +12,7 @@ export interface PickedLocation {
 
 /**
  * Global location search — countries, regions, cities, areas and postcodes.
- * Uses OpenStreetMap Nominatim geocoding; demo places are suggested instantly.
+ * Queries backend location taxonomy and OpenStreetMap Nominatim geocoding.
  */
 export function LocationSearch({
   value,
@@ -22,36 +22,54 @@ export function LocationSearch({
   onChange: (v: PickedLocation | null) => void;
 }) {
   const [q, setQ] = useState("");
+  const [localResults, setLocalResults] = useState<PickedLocation[]>([]);
   const [remote, setRemote] = useState<PickedLocation[]>([]);
   const [open, setOpen] = useState(false);
 
-  const local: PickedLocation[] = q.trim()
-    ? DEMO_PLACES.filter((p) =>
-        `${p.city} ${p.region} ${p.country}`.toLowerCase().includes(q.trim().toLowerCase()),
-      )
-        .slice(0, 5)
-        .map((p) => ({ label: `${p.city}, ${p.country}`, lat: p.lat, lng: p.lng }))
-    : [];
-
   useEffect(() => {
-    if (q.trim().length < 3) {
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      setLocalResults([]);
       setRemote([]);
       return;
     }
+
     const ctrl = new AbortController();
     const t = setTimeout(() => {
-      fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q.trim())}`,
-        { signal: ctrl.signal, headers: { Accept: "application/json" } },
-      )
-        .then((r) => r.json())
-        .then((rows: { display_name: string; lat: string; lon: string }[]) =>
-          setRemote(
-            rows.map((r) => ({ label: r.display_name, lat: Number(r.lat), lng: Number(r.lon) })),
-          ),
-        )
+      apiClient
+        .get("/public/taxonomies/locations/", {
+          params: { search: trimmed },
+          signal: ctrl.signal,
+        })
+        .then((res) => {
+          const rows = res.data?.results || (Array.isArray(res.data) ? res.data : []);
+          const mapped: PickedLocation[] = rows
+            .filter((r: any) => r.latitude != null && r.longitude != null)
+            .slice(0, 5)
+            .map((r: any) => ({
+              label: r.full_path || (r.country_code ? `${r.name}, ${r.country_code}` : r.name),
+              lat: Number(r.latitude),
+              lng: Number(r.longitude),
+            }));
+          setLocalResults(mapped);
+        })
         .catch(() => {});
-    }, 400);
+
+      if (trimmed.length >= 3) {
+        fetch(
+          `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(trimmed)}`,
+          { signal: ctrl.signal, headers: { Accept: "application/json" } },
+        )
+          .then((r) => r.json())
+          .then((rows: { display_name: string; lat: string; lon: string }[]) =>
+            setRemote(
+              rows.map((r) => ({ label: r.display_name, lat: Number(r.lat), lng: Number(r.lon) })),
+            ),
+          )
+          .catch(() => {});
+      }
+    }, 350);
+
     return () => {
       clearTimeout(t);
       ctrl.abort();
@@ -59,8 +77,10 @@ export function LocationSearch({
   }, [q]);
 
   const results = [
-    ...local,
-    ...remote.filter((r) => !local.some((l) => r.label.startsWith(l.label.split(",")[0]!))),
+    ...localResults,
+    ...remote.filter(
+      (r) => !localResults.some((l) => r.label.startsWith(l.label.split(",")[0] ?? "")),
+    ),
   ];
 
   if (value) {
@@ -68,7 +88,7 @@ export function LocationSearch({
       <div className="flex h-9 items-center gap-2 rounded-md border border-input bg-background px-3 text-sm">
         <MapPin className="size-4 shrink-0 text-primary" />
         <span className="flex-1 truncate">{value.label}</span>
-        <button aria-label="Clear location" onClick={() => onChange(null)}>
+        <button type="button" aria-label="Clear location" onClick={() => onChange(null)}>
           <X className="size-4 text-muted-foreground" />
         </button>
       </div>
@@ -93,6 +113,7 @@ export function LocationSearch({
         <div className="absolute z-[1000] mt-1 w-full overflow-hidden rounded-md border border-border bg-popover shadow-lg">
           {results.slice(0, 8).map((r) => (
             <button
+              type="button"
               key={`${r.label}-${r.lat}`}
               className="flex w-full items-start gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
               onMouseDown={(e) => e.preventDefault()}

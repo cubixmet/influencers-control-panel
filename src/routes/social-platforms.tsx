@@ -1,12 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Plus, Settings2 } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { ActionMenu } from "@/components/admin/ActionMenu";
-import { saved } from "@/components/admin/Dialogs";
+import { ReasonDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -43,11 +44,44 @@ export const Route = createFileRoute("/social-platforms")({
   component: SocialPlatformsPage,
 });
 
+const HEX_COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+const isValidHex = (v: string) => HEX_COLOR_RE.test(v.trim());
+const safeHttpUrl = (raw: string) => {
+  const s = raw.trim();
+  if (!s || s === "—") return null;
+  const normalized = /^https?:\/\//i.test(s) ? s : `https://${s}`;
+  try {
+    const u = new URL(normalized);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.toString() : null;
+  } catch {
+    return null;
+  }
+};
+
 function SocialPlatformsPage() {
   const [platformsList, setPlatformsList] = useState<SocialPlatform[]>([]);
   const [requestsList, setRequestsList] = useState<PlatformRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [platformsError, setPlatformsError] = useState<string | null>(null);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<PlatformRequest | null>(null);
+
+  // Configure platform state
   const [configure, setConfigure] = useState<SocialPlatform | null>(null);
+  const [cfgName, setCfgName] = useState("");
+  const [cfgColor, setCfgColor] = useState("#4F46E5");
+  const [cfgOAuth, setCfgOAuth] = useState(false);
+  const [cfgApi, setCfgApi] = useState(false);
+  const [cfgActive, setCfgActive] = useState(true);
+  const [cfgSaving, setCfgSaving] = useState(false);
+
+  // Approve request state
   const [approve, setApprove] = useState<PlatformRequest | null>(null);
+  const [appName, setAppName] = useState("");
+  const [appColor, setAppColor] = useState("#6366f1");
+  const [appOAuth, setAppOAuth] = useState(false);
+  const [appApi, setAppApi] = useState(false);
+  const [appSaving, setAppSaving] = useState(false);
 
   // Add platform state
   const [addPlatformOpen, setAddPlatformOpen] = useState(false);
@@ -57,42 +91,72 @@ function SocialPlatformsPage() {
   const [newPlatformApi, setNewPlatformApi] = useState(false);
   const [addLoading, setAddLoading] = useState(false);
 
-  const loadData = () => {
-    Promise.allSettled([adminApi.getSocialPlatforms(), adminApi.getPlatformRequests()]).then(
-      ([pRes, rRes]) => {
+  const openConfigure = (p: SocialPlatform) => {
+    setConfigure(p);
+    setCfgName(p.name);
+    setCfgColor(p.color || "#4F46E5");
+    setCfgOAuth(p.oauth);
+    setCfgApi(p.api);
+    setCfgActive(p.status === "active");
+  };
+
+  const openApprove = (r: PlatformRequest) => {
+    setApprove(r);
+    setAppName(r.platform);
+    setAppColor("#6366f1");
+    setAppOAuth(false);
+    setAppApi(false);
+  };
+
+  const loadData = useCallback(() => {
+    setLoading(true);
+    setPlatformsError(null);
+    setRequestsError(null);
+    Promise.allSettled([adminApi.getSocialPlatforms(), adminApi.getPlatformRequests()])
+      .then(([pRes, rRes]) => {
         if (pRes.status === "fulfilled") {
           const val = pRes.value?.results || (Array.isArray(pRes.value) ? pRes.value : []);
-          const mapped = val.map((p: any) => ({
-            id: p.id || p.code || p.name.toLowerCase(),
+          const mapped: SocialPlatform[] = val.map((p: any) => ({
+            id: String(p.id || p.code || p.name.toLowerCase()),
             name: p.name,
-            color: p.color || "#4F46E5",
-            status: (p.status || "active").toLowerCase() as SocialPlatform["status"],
-            oauth: Boolean(p.oauth_enabled ?? p.oauth ?? true),
-            api: Boolean(p.api_enabled ?? p.api ?? true),
+            icon: p.icon_name || "",
+            color: p.color_code || p.color || "#4F46E5",
+            status: (p.is_active === false
+              ? "inactive"
+              : (p.status || "active").toLowerCase()) as SocialPlatform["status"],
+            oauth: Boolean(p.supports_oauth ?? p.oauth_enabled ?? p.oauth ?? false),
+            api: Boolean(p.supports_api ?? p.api_enabled ?? p.api ?? false),
             activeCreators: p.active_creators_count || p.activeCreators || 0,
-            created: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recent",
+            created: p.created_at ? new Date(p.created_at).toLocaleDateString() : "—",
           }));
           setPlatformsList(mapped);
+        } else {
+          setPlatformsError("Failed to load social platforms.");
+          toast.error("Failed to load social platforms");
         }
         if (rRes.status === "fulfilled") {
           const val = rRes.value?.results || (Array.isArray(rRes.value) ? rRes.value : []);
-          const mappedReq = val.map((r: any) => ({
-            id: r.id,
-            platform: r.platform_name || r.platform,
-            requestedBy: r.requester_name || r.requestedBy || "Creator",
-            votes: r.votes_count || r.votes || 1,
+          const mappedReq: PlatformRequest[] = val.map((r: any) => ({
+            id: String(r.id),
+            platform: r.platform_name || r.platform || "",
+            requestedBy: r.requested_by_email || r.requester_name || r.requestedBy || "Creator",
+            profileUrl: r.profile_url || r.profileUrl || "—",
+            date: r.created_at ? new Date(r.created_at).toLocaleDateString() : "—",
             status: (r.status || "pending").toLowerCase() as PlatformRequest["status"],
-            requestedAt: r.created_at ? new Date(r.created_at).toLocaleDateString() : "Recent",
+            note: r.note || "",
           }));
           setRequestsList(mappedReq);
+        } else {
+          setRequestsError("Failed to load platform requests.");
+          toast.error("Failed to load platform requests");
         }
-      },
-    );
-  };
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
   const platformColumns: Column<SocialPlatform>[] = [
     {
@@ -151,7 +215,21 @@ function SocialPlatformsPage() {
     {
       key: "url",
       header: "Profile URL",
-      cell: (r) => <span className="num text-xs text-primary">{r.profileUrl}</span>,
+      cell: (r) => {
+        const href = safeHttpUrl(r.profileUrl);
+        return href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="num text-xs text-primary hover:underline"
+          >
+            {r.profileUrl}
+          </a>
+        ) : (
+          <span className="num text-xs text-muted-foreground">{r.profileUrl}</span>
+        );
+      },
     },
     {
       key: "date",
@@ -194,59 +272,60 @@ function SocialPlatformsPage() {
         </TabsList>
 
         <TabsContent value="platforms" className="mt-3">
-          <div className="w-full overflow-x-auto">
-            <DataTable
-              rows={platformsList}
-              columns={platformColumns}
-              getId={(r) => r.id}
-              pageSize={10}
-              searchPlaceholder="Search platform…"
-              search={(r, t) => r.name.toLowerCase().includes(t)}
-              filters={[
-                {
-                  key: "status",
-                  label: "Status",
-                  options: ["active", "inactive"],
-                  match: (r, v) => r.status === v,
-                },
-                {
-                  key: "oauth",
-                  label: "OAuth",
-                  options: ["supported", "not supported"],
-                  match: (r, v) => (v === "supported" ? r.oauth : !r.oauth),
-                },
-              ]}
-              mobileCard={(r) => (
-                <>
-                  <div className="flex items-center gap-2.5">
-                    <span
-                      className="grid size-8 place-items-center rounded-lg text-[11px] font-bold text-white"
-                      style={{ background: r.color }}
-                    >
-                      {r.name.slice(0, 2)}
-                    </span>
-                    <p className="text-sm font-semibold">{r.name}</p>
-                    <StatusBadge value={r.status} className="ml-auto" />
-                  </div>
-                  <p className="num mt-2 text-xs text-muted-foreground">
-                    {compact(r.activeCreators)} creators · OAuth {r.oauth ? "yes" : "no"} · API{" "}
-                    {r.api ? "yes" : "no"}
-                  </p>
-                </>
-              )}
-              rowAction={(r) => (
-                <ActionMenu
-                  items={[
-                    { label: "Configure", onSelect: () => setConfigure(r) },
-                    {
-                      label: r.status === "active" ? "Disable" : "Enable",
-                      onSelect: async () => {
-                        const newStatus = r.status === "active" ? "inactive" : "active";
-                        try {
-                          await adminApi.updateSocialPlatform(r.id, {
-                            is_active: newStatus === "active",
-                          });
-                        } catch {}
+          <DataTable
+            rows={platformsList}
+            columns={platformColumns}
+            loading={loading}
+            error={platformsError}
+            onRetry={loadData}
+            getId={(r) => r.id}
+            pageSize={10}
+            searchPlaceholder="Search platform…"
+            search={(r, t) => r.name.toLowerCase().includes(t)}
+            filters={[
+              {
+                key: "status",
+                label: "Status",
+                options: ["active", "inactive"],
+                match: (r, v) => r.status === v,
+              },
+              {
+                key: "oauth",
+                label: "OAuth",
+                options: ["supported", "not supported"],
+                match: (r, v) => (v === "supported" ? r.oauth : !r.oauth),
+              },
+            ]}
+            mobileCard={(r) => (
+              <>
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="grid size-8 place-items-center rounded-lg text-[11px] font-bold text-white"
+                    style={{ background: r.color }}
+                  >
+                    {r.name.slice(0, 2)}
+                  </span>
+                  <p className="text-sm font-semibold">{r.name}</p>
+                  <StatusBadge value={r.status} className="ml-auto" />
+                </div>
+                <p className="num mt-2 text-xs text-muted-foreground">
+                  {compact(r.activeCreators)} creators · OAuth {r.oauth ? "yes" : "no"} · API{" "}
+                  {r.api ? "yes" : "no"}
+                </p>
+              </>
+            )}
+            rowAction={(r) => (
+              <ActionMenu
+                items={[
+                  { label: "Configure", onSelect: () => openConfigure(r) },
+                  {
+                    label: r.status === "active" ? "Disable" : "Enable",
+                    onSelect: async () => {
+                      const newStatus = r.status === "active" ? "inactive" : "active";
+                      try {
+                        await adminApi.updateSocialPlatform(r.id, {
+                          is_active: newStatus === "active",
+                        });
                         setPlatformsList((all) =>
                           all.map((p) => (p.id === r.id ? { ...p, status: newStatus } : p)),
                         );
@@ -254,13 +333,17 @@ function SocialPlatformsPage() {
                           newStatus === "active" ? "Platform enabled" : "Platform disabled",
                           r.name,
                         );
-                      },
+                      } catch (err: any) {
+                        toast.error("Failed to update platform", {
+                          description: err?.response?.data?.detail || err?.message,
+                        });
+                      }
                     },
-                  ]}
-                />
-              )}
-            />
-          </div>
+                  },
+                ]}
+              />
+            )}
+          />
         </TabsContent>
 
         <TabsContent value="requests" className="mt-3">
@@ -268,54 +351,65 @@ function SocialPlatformsPage() {
             Creators can request networks we don't support yet. Approving one creates a new platform
             without touching the creator architecture.
           </p>
-          <div className="w-full overflow-x-auto">
-            <DataTable
-              rows={requestsList}
-              columns={requestColumns}
-              filters={requestFilters}
-              getId={(r) => r.id}
-              searchPlaceholder="Search request…"
-              search={(r, t) =>
-                r.platform.toLowerCase().includes(t) || r.requestedBy.toLowerCase().includes(t)
-              }
-              mobileCard={(r) => (
-                <>
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm font-semibold">{r.platform}</p>
-                    <StatusBadge value={r.status} className="ml-auto" />
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{r.requestedBy}</p>
-                  <p className="num truncate text-xs text-primary">{r.profileUrl}</p>
-                </>
-              )}
-              rowAction={(r) => (
+          <DataTable
+            rows={requestsList}
+            columns={requestColumns}
+            filters={requestFilters}
+            loading={loading}
+            error={requestsError}
+            onRetry={loadData}
+            getId={(r) => r.id}
+            searchPlaceholder="Search request…"
+            search={(r, t) =>
+              r.platform.toLowerCase().includes(t) || r.requestedBy.toLowerCase().includes(t)
+            }
+            mobileCard={(r) => (
+              <>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-semibold">{r.platform}</p>
+                  <StatusBadge value={r.status} className="ml-auto" />
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">{r.requestedBy}</p>
+                {(() => {
+                  const href = safeHttpUrl(r.profileUrl);
+                  return href ? (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="num block truncate text-xs text-primary hover:underline"
+                    >
+                      {r.profileUrl}
+                    </a>
+                  ) : (
+                    <p className="num truncate text-xs text-muted-foreground">{r.profileUrl}</p>
+                  );
+                })()}
+              </>
+            )}
+            rowAction={(r) =>
+              r.status === "pending" ? (
                 <ActionMenu
                   items={[
-                    { label: "Approve", onSelect: () => setApprove(r) },
+                    { label: "Approve", onSelect: () => openApprove(r) },
                     {
                       label: "Reject",
                       destructive: true,
                       separatorBefore: true,
-                      onSelect: async () => {
-                        try {
-                          await adminApi.reviewPlatformRequest(r.id, { status: "REJECTED" });
-                          setRequestsList((all) =>
-                            all.map((x) => (x.id === r.id ? { ...x, status: "rejected" } : x)),
-                          );
-                        } catch {}
-                        saved("Request rejected", r.platform);
-                      },
+                      onSelect: () => setRejecting(r),
                     },
                   ]}
                 />
-              )}
-            />
-          </div>
+              ) : (
+                <span className="text-xs capitalize text-muted-foreground">{r.status}</span>
+              )
+            }
+          />
         </TabsContent>
       </Tabs>
 
       {/* Configure platform */}
-      <Dialog open={Boolean(configure)} onOpenChange={(o) => !o && setConfigure(null)}>
+      <Dialog open={Boolean(configure)} onOpenChange={(o) => !o && !cfgSaving && setConfigure(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -327,40 +421,94 @@ function SocialPlatformsPage() {
           </DialogHeader>
           <div className="flex flex-col gap-3">
             <div className="grid gap-1.5">
-              <Label htmlFor="client">OAuth client ID</Label>
-              <Input id="client" defaultValue={`inf-${configure?.name.toLowerCase()}-prod`} />
+              <Label htmlFor="cfg-name">Platform name</Label>
+              <Input id="cfg-name" value={cfgName} onChange={(e) => setCfgName(e.target.value)} />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="redirect">Redirect URL</Label>
-              <Input
-                id="redirect"
-                defaultValue={`https://influencers.com/oauth/${configure?.name.toLowerCase()}`}
-              />
+              <Label htmlFor="cfg-color">Brand Hex Color</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Pick brand hex color"
+                  value={isValidHex(cfgColor) ? cfgColor : "#4F46E5"}
+                  onChange={(e) => setCfgColor(e.target.value)}
+                  className="size-9 cursor-pointer rounded border border-border bg-transparent p-0.5"
+                />
+                <Input
+                  id="cfg-color"
+                  value={cfgColor}
+                  onChange={(e) => setCfgColor(e.target.value)}
+                  aria-invalid={!isValidHex(cfgColor)}
+                  className="font-mono text-xs"
+                />
+              </div>
+              {!isValidHex(cfgColor) && (
+                <p className="text-xs text-destructive" role="alert">
+                  Enter a valid hex color (e.g. #4F46E5)
+                </p>
+              )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">Enable OAuth login</span>
-              <Switch defaultChecked={configure?.oauth ?? false} />
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-oauth" className="min-w-0 flex-1 text-sm font-normal">
+                Enable OAuth login
+              </Label>
+              <Switch id="cfg-oauth" checked={cfgOAuth} onCheckedChange={setCfgOAuth} />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">Sync follower metrics via API</span>
-              <Switch defaultChecked={configure?.api ?? false} />
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-api" className="min-w-0 flex-1 text-sm font-normal">
+                Sync follower metrics via API
+              </Label>
+              <Switch id="cfg-api" checked={cfgApi} onCheckedChange={setCfgApi} />
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="cfg-active" className="min-w-0 flex-1 text-sm font-normal">
+                Platform active
+              </Label>
+              <Switch id="cfg-active" checked={cfgActive} onCheckedChange={setCfgActive} />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
-              onClick={() => {
-                saved("Platform configuration saved", configure?.name ?? "");
-                setConfigure(null);
+              type="button"
+              variant="outline"
+              disabled={cfgSaving}
+              onClick={() => setConfigure(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={cfgSaving || !cfgName.trim() || !isValidHex(cfgColor)}
+              onClick={async () => {
+                if (!configure) return;
+                setCfgSaving(true);
+                try {
+                  await adminApi.updateSocialPlatform(configure.id, {
+                    name: cfgName.trim(),
+                    color_code: cfgColor.trim(),
+                    supports_oauth: cfgOAuth,
+                    supports_api: cfgApi,
+                    is_active: cfgActive,
+                  });
+                  saved("Platform configuration saved", cfgName.trim());
+                  setConfigure(null);
+                  loadData();
+                } catch (err: any) {
+                  toast.error("Failed to save configuration", {
+                    description: err?.response?.data?.detail || err?.message,
+                  });
+                } finally {
+                  setCfgSaving(false);
+                }
               }}
             >
-              Save changes
+              {cfgSaving ? "Saving…" : "Save changes"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Approve request → create platform */}
-      <Dialog open={Boolean(approve)} onOpenChange={(o) => !o && setApprove(null)}>
+      <Dialog open={Boolean(approve)} onOpenChange={(o) => !o && !appSaving && setApprove(null)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Approve &amp; create {approve?.platform}</DialogTitle>
@@ -372,49 +520,107 @@ function SocialPlatformsPage() {
           <div className="flex flex-col gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="pname">Platform name</Label>
-              <Input id="pname" defaultValue={approve?.platform} />
+              <Input id="pname" value={appName} onChange={(e) => setAppName(e.target.value)} />
             </div>
             <div className="grid gap-1.5">
-              <Label htmlFor="pbase">Profile base URL</Label>
-              <Input id="pbase" defaultValue={`https://${approve?.platform.toLowerCase()}.com/`} />
+              <Label htmlFor="pcolor">Brand Hex Color</Label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  aria-label="Pick brand hex color"
+                  value={isValidHex(appColor) ? appColor : "#6366f1"}
+                  onChange={(e) => setAppColor(e.target.value)}
+                  className="size-9 cursor-pointer rounded border border-border bg-transparent p-0.5"
+                />
+                <Input
+                  id="pcolor"
+                  value={appColor}
+                  onChange={(e) => setAppColor(e.target.value)}
+                  aria-invalid={!isValidHex(appColor)}
+                  className="font-mono text-xs"
+                />
+              </div>
+              {!isValidHex(appColor) && (
+                <p className="text-xs text-destructive" role="alert">
+                  Enter a valid hex color (e.g. #6366f1)
+                </p>
+              )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">OAuth available</span>
-              <Switch />
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="app-oauth" className="min-w-0 flex-1 text-sm font-normal">
+                OAuth available
+              </Label>
+              <Switch id="app-oauth" checked={appOAuth} onCheckedChange={setAppOAuth} />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <span className="text-sm">Metrics API available</span>
-              <Switch />
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <Label htmlFor="app-api" className="min-w-0 flex-1 text-sm font-normal">
+                Metrics API available
+              </Label>
+              <Switch id="app-api" checked={appApi} onCheckedChange={setAppApi} />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
+              type="button"
+              variant="outline"
+              disabled={appSaving}
+              onClick={() => setApprove(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={appSaving || !appName.trim() || !isValidHex(appColor)}
               onClick={async () => {
-                if (approve) {
-                  try {
-                    await adminApi.reviewPlatformRequest(approve.id, { status: "APPROVED" });
-                    await adminApi.createSocialPlatform({
-                      name: approve.platform,
-                      color_code: "#6366f1",
+                if (!approve) return;
+                setAppSaving(true);
+                try {
+                  await adminApi.reviewPlatformRequest(approve.id, { status: "APPROVED" });
+                  const platformsRes = await adminApi.getSocialPlatforms();
+                  const existingRows =
+                    platformsRes?.results || (Array.isArray(platformsRes) ? platformsRes : []);
+                  const matched = existingRows.find(
+                    (p: any) => p.name?.toLowerCase() === approve.platform.toLowerCase(),
+                  );
+                  if (matched?.id) {
+                    await adminApi.updateSocialPlatform(String(matched.id), {
+                      name: appName.trim(),
+                      color_code: appColor.trim(),
+                      supports_oauth: appOAuth,
+                      supports_api: appApi,
+                      is_active: true,
                     });
-                    saved("Platform approved and created", approve.platform);
-                    setApprove(null);
-                    loadData();
-                  } catch (err: any) {
-                    const msg = err?.response?.data?.detail || "Could not approve request";
-                    saved("Failed to approve", msg);
+                  } else {
+                    await adminApi.createSocialPlatform({
+                      name: appName.trim(),
+                      color_code: appColor.trim(),
+                      supports_oauth: appOAuth,
+                      supports_api: appApi,
+                    });
                   }
+                  saved("Platform approved and created", appName.trim());
+                  setApprove(null);
+                  loadData();
+                } catch (err: any) {
+                  toast.error("Failed to approve", {
+                    description:
+                      err?.response?.data?.detail || err?.message || "Could not approve request",
+                  });
+                } finally {
+                  setAppSaving(false);
                 }
               }}
             >
-              Approve and create
+              {appSaving ? "Approving…" : "Approve and create"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
       {/* Add Social Platform Dialog */}
-      <Dialog open={addPlatformOpen} onOpenChange={setAddPlatformOpen}>
+      <Dialog
+        open={addPlatformOpen}
+        onOpenChange={(o) => !addLoading && setAddPlatformOpen(o)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Social Platform</DialogTitle>
@@ -437,55 +643,82 @@ function SocialPlatformsPage() {
               <div className="flex items-center gap-2">
                 <input
                   type="color"
-                  value={newPlatformColor}
+                  aria-label="Pick brand hex color"
+                  value={isValidHex(newPlatformColor) ? newPlatformColor : "#4F46E5"}
                   onChange={(e) => setNewPlatformColor(e.target.value)}
-                  className="size-9 cursor-pointer rounded border border-border p-0.5 bg-transparent"
+                  className="size-9 cursor-pointer rounded border border-border bg-transparent p-0.5"
                 />
                 <Input
                   id="new-pcolor"
                   value={newPlatformColor}
                   onChange={(e) => setNewPlatformColor(e.target.value)}
+                  aria-invalid={!isValidHex(newPlatformColor)}
                   placeholder="#4F46E5"
                   className="font-mono text-xs"
                 />
               </div>
+              {!isValidHex(newPlatformColor) && (
+                <p className="text-xs text-destructive" role="alert">
+                  Enter a valid hex color (e.g. #4F46E5)
+                </p>
+              )}
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <div>
-                <p className="text-sm font-medium">OAuth Integration</p>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <Label htmlFor="new-oauth" className="text-sm font-medium">
+                  OAuth Integration
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Support automated OAuth token connection
                 </p>
               </div>
-              <Switch checked={newPlatformOAuth} onCheckedChange={setNewPlatformOAuth} />
+              <Switch
+                id="new-oauth"
+                checked={newPlatformOAuth}
+                onCheckedChange={setNewPlatformOAuth}
+              />
             </div>
-            <div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
-              <div>
-                <p className="text-sm font-medium">Metrics API Sync</p>
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <Label htmlFor="new-api" className="text-sm font-medium">
+                  Metrics API Sync
+                </Label>
                 <p className="text-xs text-muted-foreground">
                   Sync live follower counts and engagement
                 </p>
               </div>
-              <Switch checked={newPlatformApi} onCheckedChange={setNewPlatformApi} />
+              <Switch
+                id="new-api"
+                checked={newPlatformApi}
+                onCheckedChange={setNewPlatformApi}
+              />
             </div>
           </div>
-          <DialogFooter>
+          <DialogFooter className="gap-2">
             <Button
+              type="button"
+              variant="outline"
               disabled={addLoading}
+              onClick={() => setAddPlatformOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={addLoading || !newPlatformName.trim() || !isValidHex(newPlatformColor)}
               onClick={async () => {
                 if (!newPlatformName.trim()) {
-                  saved("Validation", "Platform name is required.");
+                  toast.error("Platform name is required.");
                   return;
                 }
                 setAddLoading(true);
                 try {
                   await adminApi.createSocialPlatform({
                     name: newPlatformName.trim(),
-                    color_code: newPlatformColor || "#4F46E5",
+                    color_code: newPlatformColor.trim() || "#4F46E5",
                     supports_oauth: newPlatformOAuth,
                     supports_api: newPlatformApi,
                   });
-                  saved("Platform created", newPlatformName);
+                  saved("Platform created", newPlatformName.trim());
                   setAddPlatformOpen(false);
                   setNewPlatformName("");
                   setNewPlatformColor("#4F46E5");
@@ -497,17 +730,44 @@ function SocialPlatformsPage() {
                     err?.response?.data?.detail ||
                     err?.response?.data?.name?.[0] ||
                     "Failed to create platform";
-                  saved("Create failed", msg);
+                  toast.error("Create failed", { description: msg });
                 } finally {
                   setAddLoading(false);
                 }
               }}
             >
-              {addLoading ? "Creating..." : "Create platform"}
+              {addLoading ? "Creating…" : "Create platform"}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ReasonDialog
+        open={Boolean(rejecting)}
+        onOpenChange={(o) => !o && setRejecting(null)}
+        title={`Reject ${rejecting?.platform ?? "request"}?`}
+        description="Provide a note explaining why this platform request is declined."
+        confirmLabel="Reject request"
+        destructive
+        onConfirm={async (reason) => {
+          if (!rejecting) return;
+          try {
+            await adminApi.reviewPlatformRequest(rejecting.id, {
+              status: "REJECTED",
+              review_note: reason,
+            });
+            setRequestsList((all) =>
+              all.map((x) => (x.id === rejecting.id ? { ...x, status: "rejected" } : x)),
+            );
+            saved("Request rejected", rejecting.platform);
+          } catch (err: any) {
+            toast.error("Failed to reject request", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
+          }
+        }}
+      />
     </div>
   );
 }

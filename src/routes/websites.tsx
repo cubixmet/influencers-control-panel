@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { Globe, MousePointerClick, Layers } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatCard } from "@/components/admin/StatCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { ActionMenu } from "@/components/admin/ActionMenu";
-import { saved } from "@/components/admin/Dialogs";
+import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { compact } from "@/data/mock";
 import type { Website } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
+import { getPublicDomain, getPublicPortfolioUrl } from "@/lib/api-client";
 
 export const Route = createFileRoute("/websites")({
   head: () => ({
@@ -35,35 +37,47 @@ const STATUSES = ["draft", "published", "suspended", "domain pending", "domain c
 
 function WebsitesPage() {
   const [websitesList, setWebsitesList] = useState<Website[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingToggle, setPendingToggle] = useState<{
+    site: Website;
+    to: "suspended" | "published";
+  } | null>(null);
+  const publicDomain = getPublicDomain();
 
-  useEffect(() => {
-    let active = true;
+  const loadWebsites = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getWebsites()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
         const mapped = list.map((w: any) => ({
-          id: w.id,
+          id: String(w.id),
           creator: w.creator_name || w.creator || "Creator",
-          creatorId: w.creator_id || w.creatorId || "",
-          url: w.url || `https://${w.subdomain || "creator"}.influencers.com`,
+          creatorId: String(w.creator_id || w.creatorId || ""),
+          url: w.url || w.public_url || w.full_url || getPublicPortfolioUrl(w.subdomain) || "",
           template: w.theme || w.template || "Standard",
           status: (w.status || "published").toLowerCase() as Website["status"],
-          domain: w.custom_domain || w.domain || `${w.subdomain || "creator"}.influencers.com`,
-          visitors: w.page_views || w.visitors || 0,
-          created: w.created_at ? new Date(w.created_at).toLocaleDateString() : "Recent",
-          updated: w.updated_at ? new Date(w.updated_at).toLocaleDateString() : "Recent",
+          domain:
+            w.custom_domain || w.domain || (w.subdomain ? `${w.subdomain}.${publicDomain}` : "—"),
+          visitors: w.page_views || w.visitors_count || w.visitors || 0,
+          created: w.created_at ? new Date(w.created_at).toLocaleDateString() : "—",
+          updated: w.updated_at ? new Date(w.updated_at).toLocaleDateString() : "—",
         }));
         setWebsitesList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live websites:", err);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      .catch((err: any) => {
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load websites";
+        setError(msg);
+        toast.error("Failed to load websites", { description: msg });
+      })
+      .finally(() => setLoading(false));
+  }, [publicDomain]);
+
+  useEffect(() => {
+    loadWebsites();
+  }, [loadWebsites]);
 
   const published = websitesList.filter((w) => w.status === "published").length;
   const visitors = websitesList.reduce((a, w) => a + (w.visitors || 0), 0);
@@ -83,7 +97,7 @@ function WebsitesPage() {
     {
       key: "url",
       header: "Website URL",
-      cell: (r) => <span className="num text-xs text-primary">{r.url}</span>,
+      cell: (r) => <span className="num text-xs text-primary">{r.url || "—"}</span>,
     },
     {
       key: "template",
@@ -124,8 +138,8 @@ function WebsitesPage() {
       options: ["custom", "subdomain"],
       match: (r, v) =>
         v === "subdomain"
-          ? r.domain.endsWith("influencers.com")
-          : !r.domain.endsWith("influencers.com"),
+          ? r.domain.endsWith(publicDomain) || r.domain.endsWith("influencers.com")
+          : !r.domain.endsWith(publicDomain) && !r.domain.endsWith("influencers.com"),
     },
   ];
 
@@ -136,66 +150,117 @@ function WebsitesPage() {
         description="Creator websites hosted on the Influencers.com website builder."
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
+          loading={loading}
           label="Total websites"
           value={String(websitesList.length)}
           icon={Globe}
-          delta={9.8}
         />
-        <StatCard label="Published" value={String(published)} icon={Layers} delta={6.3} />
+        <StatCard loading={loading} label="Published" value={String(published)} icon={Layers} />
         <StatCard
+          loading={loading}
           label="Visitors (30d)"
           value={compact(visitors)}
           icon={MousePointerClick}
-          delta={18.2}
         />
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={websitesList}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search creator or URL…"
-          search={(r, t) => r.creator.toLowerCase().includes(t) || r.url.toLowerCase().includes(t)}
-          mobileCard={(r) => (
-            <>
-              <p className="truncate text-sm font-semibold">{r.creator}</p>
-              <p className="num truncate text-xs text-primary">{r.url}</p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <span className="text-xs text-muted-foreground">{r.template}</span>
-                <span className="num ml-auto text-xs font-semibold">
-                  {compact(r.visitors)} visits
-                </span>
-              </div>
-            </>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                { label: "Preview", onSelect: () => window.open(r.url, "_blank") },
-                {
-                  label: "Suspend",
-                  destructive: true,
-                  separatorBefore: true,
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateWebsite(r.id, { status: "SUSPENDED" });
-                      setWebsitesList((all) =>
-                        all.map((x) => (x.id === r.id ? { ...x, status: "suspended" } : x)),
-                      );
-                    } catch {}
-                    saved("Website suspended", r.url);
-                  },
+      <DataTable
+        rows={websitesList}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadWebsites}
+        getId={(r) => r.id}
+        searchPlaceholder="Search creator or URL…"
+        search={(r, t) => r.creator.toLowerCase().includes(t) || r.url.toLowerCase().includes(t)}
+        mobileCard={(r) => (
+          <>
+            <p className="truncate text-sm font-semibold">{r.creator}</p>
+            <p className="num truncate text-xs text-primary">{r.url || "—"}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              <span className="text-xs text-muted-foreground">{r.template}</span>
+              <span className="num ml-auto text-xs font-semibold">
+                {compact(r.visitors)} visits
+              </span>
+            </div>
+          </>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "Preview",
+                disabled: !r.url,
+                onSelect: () => {
+                  if (!r.url) {
+                    toast.info("No public URL available for this site");
+                    return;
+                  }
+                  window.open(r.url, "_blank", "noopener,noreferrer");
                 },
-              ]}
-            />
-          )}
-        />
-      </div>
+              },
+              ...(r.status === "suspended"
+                ? [
+                    {
+                      label: "Reactivate",
+                      separatorBefore: true,
+                      onSelect: () => setPendingToggle({ site: r, to: "published" }),
+                    },
+                  ]
+                : [
+                    {
+                      label: "Suspend",
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: () => setPendingToggle({ site: r, to: "suspended" }),
+                    },
+                  ]),
+            ]}
+          />
+        )}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingToggle)}
+        onOpenChange={(o) => !o && setPendingToggle(null)}
+        title={
+          pendingToggle?.to === "suspended"
+            ? `Suspend ${pendingToggle.site.creator}'s website?`
+            : `Reactivate ${pendingToggle?.site.creator ?? ""}'s website?`
+        }
+        description={
+          pendingToggle?.to === "suspended"
+            ? "Visitors will no longer be able to reach this bio website until reactivated."
+            : "This bio website will become publicly accessible again."
+        }
+        confirmLabel={pendingToggle?.to === "suspended" ? "Suspend website" : "Reactivate website"}
+        destructive={pendingToggle?.to === "suspended"}
+        onConfirm={async () => {
+          if (!pendingToggle) return;
+          const next = pendingToggle.to;
+          try {
+            await adminApi.moderateWebsite(pendingToggle.site.id, {
+              status: next === "suspended" ? "SUSPENDED" : "PUBLISHED",
+            });
+            setWebsitesList((all) =>
+              all.map((x) => (x.id === pendingToggle.site.id ? { ...x, status: next } : x)),
+            );
+            saved(
+              next === "suspended" ? "Website suspended" : "Website reactivated",
+              pendingToggle.site.url || pendingToggle.site.creator,
+            );
+          } catch (err: any) {
+            toast.error("Failed to update website status", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
+          }
+        }}
+      />
     </div>
   );
 }

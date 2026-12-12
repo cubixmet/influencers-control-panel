@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell,
   Building2,
@@ -15,23 +15,17 @@ import {
   Store,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
 
-import { CURRENCIES } from "@/data/geo";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { adminApi } from "@/lib/admin-api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/settings")({
@@ -53,387 +47,184 @@ export const Route = createFileRoute("/settings")({
   component: SettingsPage,
 });
 
-type Field =
-  | { kind: "text"; label: string; value: string }
-  | { kind: "textarea"; label: string; value: string }
-  | { kind: "select"; label: string; value: string; options: string[] }
-  | { kind: "toggle"; label: string; hint: string; value: boolean };
+interface BackendSetting {
+  id: string;
+  section: string;
+  key: string;
+  value_json: unknown;
+  description: string;
+  updated_at?: string;
+}
 
-const SECTIONS: { id: string; label: string; icon: typeof Settings2; fields: Field[] }[] = [
-  {
-    id: "general",
-    label: "General",
-    icon: Settings2,
-    fields: [
-      { kind: "text", label: "Platform name", value: "Influencers.com" },
-      { kind: "text", label: "Support email", value: "support@influencers.com" },
-      {
-        kind: "select",
-        label: "Default timezone",
-        value: "Asia/Kolkata",
-        options: ["Asia/Kolkata", "UTC", "Asia/Dubai"],
-      },
-      {
-        kind: "select",
-        label: "Default currency",
-        value: "INR (base currency)",
-        options: ["INR (base currency)", "USD ($)", "AED (د.إ)"],
-      },
-      {
-        kind: "toggle",
-        label: "Maintenance mode",
-        hint: "Show a maintenance page on public sites",
-        value: false,
-      },
-    ],
-  },
-  {
-    id: "branding",
-    label: "Branding",
-    icon: Palette,
-    fields: [
-      { kind: "text", label: "Logo URL", value: "https://cdn.influencers.com/logo.svg" },
-      { kind: "text", label: "Primary accent", value: "#1f9e96" },
-      {
-        kind: "textarea",
-        label: "Meta description",
-        value:
-          "Discover influencers anywhere in the world. Find the right creators for your brand.",
-      },
-      {
-        kind: "toggle",
-        label: "Show platform badge on creator websites",
-        hint: "'Powered by Influencers.com' footer",
-        value: true,
-      },
-    ],
-  },
-  {
-    id: "email",
-    label: "Email",
-    icon: Mail,
-    fields: [
-      { kind: "text", label: "From name", value: "Influencers.com" },
-      { kind: "text", label: "From address", value: "no-reply@influencers.com" },
-      {
-        kind: "select",
-        label: "Provider",
-        value: "Amazon SES",
-        options: ["Amazon SES", "SendGrid", "Postmark"],
-      },
-      {
-        kind: "toggle",
-        label: "Send weekly digest",
-        hint: "Creator and business summary every Monday",
-        value: true,
-      },
-    ],
-  },
-  {
-    id: "notifications",
-    label: "Notifications",
-    icon: Bell,
-    fields: [
-      {
-        kind: "toggle",
-        label: "In-app notifications",
-        hint: "Bell menu inside creator and business apps",
-        value: true,
-      },
-      {
-        kind: "toggle",
-        label: "Email notifications",
-        hint: "Mirror important alerts by email",
-        value: true,
-      },
-      {
-        kind: "toggle",
-        label: "Push notifications",
-        hint: "Mobile push for campaign invites",
-        value: false,
-      },
-      {
-        kind: "select",
-        label: "Quiet hours",
-        value: "22:00 – 07:00 IST",
-        options: ["Off", "22:00 – 07:00 IST", "23:00 – 06:00 IST"],
-      },
-    ],
-  },
-  {
-    id: "authentication",
-    label: "Authentication",
-    icon: KeyRound,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Email + password sign-in",
-        hint: "Standard credentials login",
-        value: true,
-      },
-      { kind: "toggle", label: "Google sign-in", hint: "OAuth with a Google account", value: true },
-      {
-        kind: "toggle",
-        label: "Phone OTP",
-        hint: "SMS one-time password for creators",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Session length",
-        value: "30 days",
-        options: ["7 days", "30 days", "90 days"],
-      },
-    ],
-  },
-  {
-    id: "marketplace",
-    label: "Marketplace",
-    icon: Store,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Public requirement board",
-        hint: "Anyone can browse open business requirements",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Applications per creator per day",
-        value: "15",
-        options: ["5", "10", "15", "Unlimited"],
-      },
-      {
-        kind: "toggle",
-        label: "Auto-close requirements after deadline",
-        hint: "Stop new applications past the deadline",
-        value: true,
-      },
-      { kind: "text", label: "Platform commission (%)", value: "8" },
-    ],
-  },
-  {
-    id: "influencer",
-    label: "Influencer settings",
-    icon: Users,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Require verification before applying",
-        hint: "Only verified creators can apply to campaigns",
-        value: true,
-      },
-      { kind: "text", label: "Minimum followers to join", value: "1000" },
-      {
-        kind: "select",
-        label: "Portfolio items on Free plan",
-        value: "3",
-        options: ["1", "3", "5"],
-      },
-      {
-        kind: "toggle",
-        label: "Allow creators to set their own service prices",
-        hint: "Otherwise prices come from the rate card",
-        value: true,
-      },
-    ],
-  },
-  {
-    id: "business",
-    label: "Business settings",
-    icon: Building2,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Require tax ID (GST, VAT, EIN…)",
-        hint: "Collected per country tax rules",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Active campaigns on Free plan",
-        value: "1",
-        options: ["1", "3", "5"],
-      },
-      { kind: "select", label: "Shortlist size limit", value: "25", options: ["10", "25", "50"] },
-      {
-        kind: "toggle",
-        label: "Manual approval for new businesses",
-        hint: "Review each signup before it goes live",
-        value: false,
-      },
-    ],
-  },
-  {
-    id: "website",
-    label: "Website settings",
-    icon: Globe,
-    fields: [
-      {
-        kind: "select",
-        label: "Default template",
-        value: "Aurora",
-        options: ["Aurora", "Coastal", "Monsoon", "Studio", "Minimal"],
-      },
-      { kind: "text", label: "Subdomain suffix", value: ".influencers.site" },
-      {
-        kind: "toggle",
-        label: "Allow custom CSS",
-        hint: "Pro and Premium creators only",
-        value: false,
-      },
-      {
-        kind: "toggle",
-        label: "Index creator websites on search engines",
-        hint: "Adds sitemap and robots rules",
-        value: true,
-      },
-    ],
-  },
-  {
-    id: "domain",
-    label: "Domain settings",
-    icon: Link2,
-    fields: [
-      { kind: "text", label: "Root A record IP", value: "76.76.21.21" },
-      { kind: "text", label: "CNAME target", value: "sites.influencers.com" },
-      {
-        kind: "toggle",
-        label: "Auto-issue SSL certificates",
-        hint: "Provision a certificate once DNS verifies",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Verification retry window",
-        value: "72 hours",
-        options: ["24 hours", "48 hours", "72 hours"],
-      },
-    ],
-  },
-  {
-    id: "social",
-    label: "Social platforms",
-    icon: Share2,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Allow creators to request new platforms",
-        hint: "Requests land in the Social Platform Requests queue",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Follower refresh frequency",
-        value: "Every 24 hours",
-        options: ["Every 6 hours", "Every 24 hours", "Weekly"],
-      },
-      {
-        kind: "select",
-        label: "Max connected accounts per creator",
-        value: "6",
-        options: ["3", "6", "10"],
-      },
-      {
-        kind: "toggle",
-        label: "Require OAuth for verification",
-        hint: "Manual URL submissions need admin review",
-        value: true,
-      },
-    ],
-  },
-  {
-    id: "subscription",
-    label: "Subscription",
-    icon: CreditCard,
-    fields: [
-      {
-        kind: "select",
-        label: "Billing cycle",
-        value: "Monthly",
-        options: ["Monthly", "Quarterly", "Annual"],
-      },
-      { kind: "text", label: "Free trial length (days)", value: "14" },
-      {
-        kind: "toggle",
-        label: "Prorate plan upgrades",
-        hint: "Charge only the difference mid-cycle",
-        value: true,
-      },
-      {
-        kind: "select",
-        label: "Grace period on failed payment",
-        value: "7 days",
-        options: ["3 days", "7 days", "14 days"],
-      },
-    ],
-  },
-  {
-    id: "security",
-    label: "Security",
-    icon: ShieldCheck,
-    fields: [
-      {
-        kind: "toggle",
-        label: "Two-factor for admin accounts",
-        hint: "Required for Super Admin and Finance",
-        value: true,
-      },
-      {
-        kind: "toggle",
-        label: "IP allowlist for admin panel",
-        hint: "Restrict access to office networks",
-        value: false,
-      },
-      {
-        kind: "select",
-        label: "Audit log retention",
-        value: "24 months",
-        options: ["6 months", "12 months", "24 months"],
-      },
-      { kind: "text", label: "Admin session timeout (minutes)", value: "45" },
-    ],
-  },
+const KNOWN_SECTIONS: { id: string; label: string; icon: typeof Settings2 }[] = [
+  { id: "general", label: "General", icon: Settings2 },
+  { id: "branding", label: "Branding", icon: Palette },
+  { id: "email", label: "Email", icon: Mail },
+  { id: "notifications", label: "Notifications", icon: Bell },
+  { id: "authentication", label: "Authentication", icon: KeyRound },
+  { id: "marketplace", label: "Marketplace", icon: Store },
+  { id: "influencer", label: "Influencer settings", icon: Users },
+  { id: "business", label: "Business settings", icon: Building2 },
+  { id: "website", label: "Website settings", icon: Globe },
+  { id: "domain", label: "Domain settings", icon: Link2 },
+  { id: "social", label: "Social platforms", icon: Share2 },
+  { id: "subscription", label: "Subscription", icon: CreditCard },
+  { id: "security", label: "Security", icon: ShieldCheck },
 ];
 
-function FieldRow({ field }: { field: Field }) {
-  if (field.kind === "toggle") {
-    return (
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5">
-        <div>
-          <p className="text-sm font-medium">{field.label}</p>
-          <p className="text-xs text-muted-foreground">{field.hint}</p>
-        </div>
-        <Switch defaultChecked={field.value} />
-      </div>
-    );
+function formatKeyLabel(key: string): string {
+  return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function serializeDraftValue(val: unknown): string | boolean {
+  if (typeof val === "boolean") return val;
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string" || typeof val === "number") return String(val);
+  return JSON.stringify(val, null, 2);
+}
+
+function parseDraftValue(draft: string | boolean, original: unknown): unknown {
+  if (typeof original === "boolean" || typeof draft === "boolean") {
+    return Boolean(draft);
   }
-  return (
-    <div className="grid gap-1.5">
-      <Label>{field.label}</Label>
-      {field.kind === "text" && <Input defaultValue={field.value} />}
-      {field.kind === "textarea" && <Textarea rows={3} defaultValue={field.value} />}
-      {field.kind === "select" && (
-        <Select defaultValue={field.value}>
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {field.options.map((o) => (
-              <SelectItem key={o} value={o}>
-                {o}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </div>
-  );
+  const str = String(draft);
+  if (typeof original === "number") {
+    const num = Number(str);
+    if (Number.isNaN(num)) {
+      throw new Error(`Expected a numeric value, got "${str}"`);
+    }
+    return num;
+  }
+  if (typeof original === "object" && original !== null) {
+    return JSON.parse(str);
+  }
+  return str;
 }
 
 function SettingsPage() {
-  const [active, setActive] = useState(SECTIONS[0]!.id);
-  const section = SECTIONS.find((s) => s.id === active) ?? SECTIONS[0]!;
+  const [settingsList, setSettingsList] = useState<BackendSetting[]>([]);
+  const [drafts, setDrafts] = useState<Record<string, string | boolean>>({});
+  const [active, setActive] = useState<string>(KNOWN_SECTIONS[0]!.id);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const res = await adminApi.getSettings();
+      const rows: BackendSetting[] = Array.isArray(res) ? res : (res?.results ?? []);
+      setSettingsList(rows);
+      const initialDrafts: Record<string, string | boolean> = {};
+      for (const item of rows) {
+        initialDrafts[item.key] = serializeDraftValue(item.value_json);
+      }
+      setDrafts(initialDrafts);
+      if (rows.length > 0 && !rows.some((r) => r.section.toLowerCase() === active)) {
+        const firstSection = rows[0]!.section.toLowerCase();
+        setActive(firstSection);
+      }
+    } catch (err: any) {
+      const msg =
+        err?.response?.data?.detail || err?.message || "Could not load platform settings.";
+      setLoadError(msg);
+      toast.error("Failed to load settings", { description: msg });
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const navSections = useMemo(() => {
+    const knownIds = new Set(KNOWN_SECTIONS.map((s) => s.id));
+    const extraSections = Array.from(
+      new Set(settingsList.map((s) => s.section.toLowerCase()).filter((sec) => !knownIds.has(sec))),
+    ).map((id) => ({
+      id,
+      label: formatKeyLabel(id),
+      icon: Settings2,
+    }));
+    return [...KNOWN_SECTIONS, ...extraSections];
+  }, [settingsList]);
+
+  const currentSection = navSections.find((s) => s.id === active) ?? navSections[0]!;
+  const sectionSettings = settingsList.filter((s) => s.section.toLowerCase() === active);
+
+  const isModified = (s: BackendSetting) => drafts[s.key] !== serializeDraftValue(s.value_json);
+  const hasChanges = sectionSettings.some(isModified);
+  const hasAnyChanges = settingsList.some(isModified);
+
+  const jsonErrors = useMemo(() => {
+    const errs: Record<string, string> = {};
+    for (const s of sectionSettings) {
+      if (typeof s.value_json === "object" && s.value_json !== null) {
+        try {
+          JSON.parse(String(drafts[s.key] ?? ""));
+        } catch {
+          errs[s.key] = "Invalid JSON syntax";
+        }
+      }
+    }
+    return errs;
+  }, [sectionSettings, drafts]);
+  const hasJsonErrors = Object.keys(jsonErrors).length > 0;
+
+  useEffect(() => {
+    if (!hasAnyChanges) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [hasAnyChanges]);
+
+  const handleSave = async () => {
+    const modified = sectionSettings.filter(
+      (s) => drafts[s.key] !== serializeDraftValue(s.value_json),
+    );
+    if (modified.length === 0) {
+      toast.info("No changes to save");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const updatedItems = await Promise.all(
+        modified.map(async (item) => {
+          const parsed = parseDraftValue(drafts[item.key] ?? "", item.value_json);
+          return (await adminApi.updateSetting(item.key, {
+            value_json: parsed,
+          })) as BackendSetting;
+        }),
+      );
+
+      setSettingsList((prev) => prev.map((s) => updatedItems.find((u) => u.key === s.key) ?? s));
+      saved("Settings saved", currentSection.label);
+    } catch (err: any) {
+      toast.error("Failed to save settings", {
+        description:
+          err?.response?.data?.detail || err?.message || "Invalid value or server error.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDiscard = () => {
+    setDrafts((prev) => {
+      const next = { ...prev };
+      for (const s of sectionSettings) {
+        next[s.key] = serializeDraftValue(s.value_json);
+      }
+      return next;
+    });
+    toast.info("Changes discarded", { description: currentSection.label });
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -442,55 +233,173 @@ function SettingsPage() {
         description="Configuration for every surface of the Influencers.com ecosystem."
       />
 
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive">
+          <span>{loadError}</span>
+          <Button variant="outline" size="sm" onClick={() => void loadSettings()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       <div className="grid gap-3 lg:grid-cols-[236px_1fr]">
-        <nav className="panel flex gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible">
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => setActive(s.id)}
-              className={cn(
-                "flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                s.id === active
-                  ? "bg-primary/10 font-semibold text-primary"
-                  : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              <s.icon className="size-4 shrink-0" />
-              <span className="whitespace-nowrap">{s.label}</span>
-            </button>
-          ))}
+        <nav
+          aria-label="Settings sections"
+          className="panel flex min-w-0 gap-1 overflow-x-auto p-2 lg:flex-col lg:overflow-visible"
+        >
+          {navSections.map((s) => {
+            const sectionItems = settingsList.filter(
+              (item) => item.section.toLowerCase() === s.id,
+            );
+            const count = sectionItems.length;
+            const dirty = sectionItems.some(isModified);
+            return (
+              <button
+                key={s.id}
+                type="button"
+                aria-current={s.id === active ? "page" : undefined}
+                onClick={() => setActive(s.id)}
+                className={cn(
+                  "flex shrink-0 items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                  s.id === active
+                    ? "bg-primary/10 font-semibold text-primary"
+                    : "text-muted-foreground hover:bg-muted",
+                )}
+              >
+                <s.icon className="size-4 shrink-0" />
+                <span className="flex-1 whitespace-nowrap">{s.label}</span>
+                {dirty && (
+                  <span
+                    className="size-2 shrink-0 rounded-full bg-warning"
+                    title="Unsaved changes"
+                    aria-label="Unsaved changes"
+                  />
+                )}
+                {count > 0 && (
+                  <span className="num text-[11px] text-muted-foreground">{count}</span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
-        <div className="panel p-4">
-          <div className="mb-4 flex items-center gap-2 border-b border-border pb-3">
-            <section.icon className="size-4 text-primary" />
-            <h3 className="text-sm font-semibold">{section.label}</h3>
+        <div className="panel min-w-0 p-4">
+          <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-border pb-3">
+            <currentSection.icon className="size-4 text-primary" />
+            <h3 className="text-sm font-semibold">{currentSection.label}</h3>
+            {hasChanges && (
+              <span className="ml-auto rounded-full border border-warning/35 bg-warning/18 px-2 py-0.5 text-[11px] font-semibold text-warning-foreground">
+                Unsaved changes
+              </span>
+            )}
           </div>
-          <div className="flex max-w-xl flex-col gap-3">
-            {section.fields.map((f) => (
-              <FieldRow key={f.label} field={f} />
-            ))}
-          </div>
-          <div className="mt-5 flex gap-2 border-t border-border pt-4">
-            <Button
-              size="sm"
-              onClick={async () => {
-                try {
-                  await adminApi.updateSetting(section.id, { is_active: true });
-                } catch {}
-                saved("Settings saved", section.label);
-              }}
-            >
-              Save changes
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => saved("Changes discarded", section.label)}
-            >
-              Cancel
-            </Button>
-          </div>
+
+          {loading ? (
+            <div className="max-w-xl space-y-3 py-2">
+              {Array.from({ length: 5 }, (_, i) => (
+                <div key={`sk-${i}`} className="space-y-1.5">
+                  <Skeleton className="h-4 w-36" />
+                  <Skeleton className="h-9 w-full" />
+                </div>
+              ))}
+            </div>
+          ) : sectionSettings.length === 0 ? (
+            <p className="py-6 text-sm text-muted-foreground">
+              No configuration keys are registered for {currentSection.label} on the backend.
+            </p>
+          ) : (
+            <>
+              <div className="flex max-w-xl flex-col gap-3">
+                {sectionSettings.map((setting) => {
+                  const val = drafts[setting.key];
+                  const fieldId = `setting-${setting.key}`;
+                  if (typeof setting.value_json === "boolean") {
+                    return (
+                      <div
+                        key={setting.key}
+                        className="flex items-center justify-between gap-4 rounded-lg border border-border px-3 py-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <Label htmlFor={fieldId} className="text-sm font-medium">
+                            {formatKeyLabel(setting.key)}
+                          </Label>
+                          {setting.description && (
+                            <p className="text-xs text-muted-foreground">{setting.description}</p>
+                          )}
+                        </div>
+                        <Switch
+                          id={fieldId}
+                          checked={Boolean(val)}
+                          onCheckedChange={(checked) =>
+                            setDrafts((prev) => ({ ...prev, [setting.key]: checked }))
+                          }
+                        />
+                      </div>
+                    );
+                  }
+
+                  const isObject =
+                    typeof setting.value_json === "object" && setting.value_json !== null;
+                  const strVal = String(val ?? "");
+                  const isLong = isObject || strVal.length > 80;
+                  const jsonErr = jsonErrors[setting.key];
+
+                  return (
+                    <div key={setting.key} className="grid gap-1.5">
+                      <Label htmlFor={fieldId}>{formatKeyLabel(setting.key)}</Label>
+                      {setting.description && (
+                        <p className="text-xs text-muted-foreground">{setting.description}</p>
+                      )}
+                      {isLong ? (
+                        <Textarea
+                          id={fieldId}
+                          rows={isObject ? 4 : 3}
+                          value={strVal}
+                          aria-invalid={Boolean(jsonErr)}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({ ...prev, [setting.key]: e.target.value }))
+                          }
+                          className={isObject ? "font-mono text-xs" : undefined}
+                        />
+                      ) : (
+                        <Input
+                          id={fieldId}
+                          type={typeof setting.value_json === "number" ? "number" : "text"}
+                          value={strVal}
+                          onChange={(e) =>
+                            setDrafts((prev) => ({ ...prev, [setting.key]: e.target.value }))
+                          }
+                        />
+                      )}
+                      {jsonErr && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {jsonErr}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 flex gap-2 border-t border-border pt-4">
+                <Button
+                  size="sm"
+                  disabled={saving || !hasChanges || hasJsonErrors}
+                  onClick={() => void handleSave()}
+                >
+                  {saving ? "Saving…" : "Save changes"}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={saving || !hasChanges}
+                  onClick={handleDiscard}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

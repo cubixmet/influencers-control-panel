@@ -20,7 +20,13 @@ export const adminApi = {
 
   async moderateInfluencer(
     id: string,
-    data: { verification_status?: string; status?: string; is_featured?: boolean },
+    data: {
+      verification_status?: string;
+      status?: string;
+      is_featured?: boolean;
+      reason?: string;
+      note?: string;
+    },
   ) {
     const res = await apiClient.patch(`/admin/influencers/${id}/`, data);
     return res.data;
@@ -48,7 +54,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateBusiness(id: string, data: { status?: string; verification_status?: string }) {
+  async moderateBusiness(
+    id: string,
+    data: { status?: string; verification_status?: string; reason?: string },
+  ) {
     const res = await apiClient.patch(`/admin/businesses/${id}/`, data);
     return res.data;
   },
@@ -64,7 +73,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateCampaign(id: string, data: { status?: string; is_featured?: boolean }) {
+  async moderateCampaign(
+    id: string,
+    data: { status?: string; is_featured?: boolean; reason?: string },
+  ) {
     const res = await apiClient.patch(`/admin/campaigns/${id}/`, data);
     return res.data;
   },
@@ -80,7 +92,7 @@ export const adminApi = {
     return res.data;
   },
 
-  async moderateRequirement(id: string, data: { status: string }) {
+  async moderateRequirement(id: string, data: { status: string; reason?: string }) {
     const res = await apiClient.patch(`/admin/requirements/${id}/`, data);
     return res.data;
   },
@@ -106,8 +118,8 @@ export const adminApi = {
     return res.data;
   },
 
-  async verifyDomainDns(id: string, simulated = true) {
-    const res = await apiClient.post(`/admin/domains/${id}/verify-dns/`, { simulated });
+  async verifyDomainDns(id: string) {
+    const res = await apiClient.post(`/admin/domains/${id}/verify-dns/`, {});
     return res.data;
   },
 
@@ -122,8 +134,23 @@ export const adminApi = {
     return res.data;
   },
 
-  async createCategory(data: { name: string; slug?: string; description?: string }) {
+  async createCategory(data: { name: string; slug?: string; order?: number; is_active?: boolean }) {
     const res = await apiClient.post("/admin/taxonomies/categories/", data);
+    return res.data;
+  },
+
+  async updateCategory(
+    id: string,
+    data: Partial<{ name: string; slug: string; order: number; is_active: boolean }>,
+  ) {
+    const res = await apiClient.patch(`/admin/taxonomies/categories/${id}/`, data);
+    return res.data;
+  },
+
+  async reorderCategories(orders: Array<{ id: string; order: number }>) {
+    const res = await apiClient.post("/admin/taxonomies/categories/reorder/", {
+      orders: orders.map((o) => ({ id: o.id, order: String(o.order) })),
+    });
     return res.data;
   },
 
@@ -211,6 +238,7 @@ export const adminApi = {
   async updateSocialPlatform(
     id: string,
     data: Partial<{
+      name?: string;
       is_active?: boolean;
       supports_oauth?: boolean;
       supports_api?: boolean;
@@ -242,7 +270,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async updateSupportTicket(id: string, data: { status?: string; priority?: string }) {
+  async updateSupportTicket(
+    id: string,
+    data: { status?: string; priority?: string; assignee_id?: string | null },
+  ) {
     const res = await apiClient.patch(`/admin/support/tickets/${id}/`, data);
     return res.data;
   },
@@ -252,7 +283,10 @@ export const adminApi = {
     return res.data;
   },
 
-  async sendSupportTicketMessage(id: string, data: { body: string; is_internal_note?: boolean }) {
+  async sendSupportTicketMessage(
+    id: string,
+    data: { body: string; is_internal_note?: boolean; attachment_url?: string },
+  ) {
     const res = await apiClient.post(`/admin/support/tickets/${id}/messages/`, data);
     return res.data;
   },
@@ -329,6 +363,7 @@ export const adminApi = {
     message: string;
     audience?: string;
     kind?: string;
+    scheduled_at?: string;
   }) {
     const res = await apiClient.post("/admin/notifications/", data);
     return res.data;
@@ -358,6 +393,11 @@ export const adminApi = {
     last_name?: string;
   }) {
     const res = await apiClient.post("/admin/accounts/staff/", data);
+    return res.data;
+  },
+
+  async updateStaff(id: string, data: { role_template_id?: string; is_active?: boolean }) {
+    const res = await apiClient.patch(`/admin/accounts/staff/${id}/`, data);
     return res.data;
   },
 

@@ -1,18 +1,13 @@
 /**
  * Chat Safety & Leakage Admin Adapter (Wired to Django Backend API)
  * -----------------------------------------------------------------
- * Calls `/api/v1/admin/safety-alerts/` and `/api/v1/admin/safety-alerts/<id>/`
- * with clean in-memory fallback if offline.
+ * Calls `/api/v1/admin/safety-alerts/` and `/api/v1/admin/safety-alerts/<id>/`.
  */
 
 import { adminApi } from "@/lib/admin-api";
 
 export type SafetyViolationType =
-  | "PHONE_NUMBER"
-  | "EMAIL_ADDRESS"
-  | "EXTERNAL_MESSENGER"
-  | "UPI_PAYMENT"
-  | "OBFUSCATED_CONTACT";
+  "PHONE_NUMBER" | "EMAIL_ADDRESS" | "EXTERNAL_MESSENGER" | "UPI_PAYMENT" | "OBFUSCATED_CONTACT";
 
 export type SafetyAlertStatus = "FLAGGED" | "WARNED" | "DISMISSED" | "RESTRICTED";
 
@@ -28,10 +23,6 @@ export interface AdminSafetyAlert {
   timestamp: string;
   status: SafetyAlertStatus;
 }
-
-const ADAPTER_MODE: "mock" | "api" = "api";
-
-let IN_MEMORY_ALERTS: AdminSafetyAlert[] = [];
 
 function mapBackendAlert(row: any): AdminSafetyAlert {
   return {
@@ -57,28 +48,20 @@ function mapBackendAlert(row: any): AdminSafetyAlert {
 
 export const chatSafetyAdapter = {
   async listAlerts(): Promise<AdminSafetyAlert[]> {
-    if (ADAPTER_MODE === "api") {
-      try {
-        const res = await adminApi.getSafetyAlerts();
-        const rows = Array.isArray(res) ? res : (res?.results ?? []);
-        IN_MEMORY_ALERTS = rows.map(mapBackendAlert);
-        return [...IN_MEMORY_ALERTS];
-      } catch (err) {
-        console.warn("Could not load backend safety alerts:", err);
-      }
-    }
-    return [...IN_MEMORY_ALERTS];
+    const res = await adminApi.getSafetyAlerts();
+    const rows = Array.isArray(res) ? res : (res?.results ?? []);
+    return rows.map(mapBackendAlert);
   },
 
-  async updateAlertStatus(id: string, status: SafetyAlertStatus): Promise<AdminSafetyAlert[]> {
-    if (ADAPTER_MODE === "api") {
-      try {
-        await adminApi.moderateSafetyAlert(id, { status });
-      } catch (err) {
-        console.warn("Failed to persist safety alert status update:", err);
-      }
-    }
-    IN_MEMORY_ALERTS = IN_MEMORY_ALERTS.map((a) => (a.id === id ? { ...a, status } : a));
-    return [...IN_MEMORY_ALERTS];
+  async updateAlertStatus(
+    id: string,
+    status: SafetyAlertStatus,
+    resolution_note?: string,
+  ): Promise<AdminSafetyAlert> {
+    const res = await adminApi.moderateSafetyAlert(id, {
+      status,
+      ...(resolution_note ? { resolution_note } : {}),
+    });
+    return mapBackendAlert(res);
   },
 };

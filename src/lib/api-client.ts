@@ -1,16 +1,45 @@
 import axios, { type AxiosError, type InternalAxiosRequestConfig } from "axios";
 
-const resolveApiBase = (): string => {
-  let base =
-    (import.meta.env["VITE_API_BASE_URL"] as string) || "http://127.0.0.1:8000/api/v1";
-  base = base.trim().replace(/\/+$/, "");
+const env = import.meta.env as Record<string, string | undefined>;
+
+export const getApiBaseUrl = (): string => {
+  let base = (env["VITE_API_BASE_URL"] || "http://127.0.0.1:8000/api/v1")
+    .trim()
+    .replace(/\/+$/, "");
   if (!base.endsWith("/api/v1")) {
     base = `${base}/api/v1`;
   }
   return base;
 };
 
-const API_BASE_URL = resolveApiBase();
+export const getPublicDomain = (): string => {
+  return (env["VITE_PUBLIC_DOMAIN"] || "localhost:8082")
+    .trim()
+    .replace(/^https?:\/\//, "")
+    .replace(/\/+$/, "");
+};
+
+export const getPublicPortfolioUrl = (subdomain?: string | null): string | undefined => {
+  const clean = (subdomain || "").trim().toLowerCase();
+  if (!clean) return undefined;
+  const domain = getPublicDomain();
+  const protocol =
+    domain.startsWith("localhost") || domain.startsWith("127.0.0.1") ? "http" : "https";
+  return `${protocol}://${clean}.${domain}`;
+};
+
+export const getCdnBaseUrl = (): string => {
+  return (env["VITE_CDN_BASE_URL"] || "").trim().replace(/\/+$/, "");
+};
+
+const API_BASE_URL = getApiBaseUrl();
+
+function clearStoredAuth() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("access_token");
+  localStorage.removeItem("refresh_token");
+  localStorage.removeItem("ic_admin_session");
+}
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -62,8 +91,7 @@ apiClient.interceptors.response.use(
 
       const refreshToken = localStorage.getItem("refresh_token");
       if (!refreshToken) {
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        clearStoredAuth();
         if (window.location.pathname !== "/login") {
           window.location.href = "/login";
         }
@@ -98,8 +126,7 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshErr) {
         processQueue(refreshErr, null);
-        localStorage.removeItem("access_token");
-        localStorage.removeItem("refresh_token");
+        clearStoredAuth();
         if (window.location.pathname !== "/login") {
           window.location.href = "/login";
         }

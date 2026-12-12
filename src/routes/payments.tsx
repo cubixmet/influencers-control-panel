@@ -1,14 +1,23 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { ArrowDownRight, CheckCircle2, Clock, Download } from "lucide-react";
+import { ArrowDownRight, CheckCircle2, Clock, Download, ExternalLink } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatCard } from "@/components/admin/StatCard";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { ActionMenu } from "@/components/admin/ActionMenu";
-import { saved } from "@/components/admin/Dialogs";
+import { ReasonDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { money } from "@/data/mock";
 import type { Payment } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
@@ -33,41 +42,71 @@ export const Route = createFileRoute("/payments")({
   component: PaymentsPage,
 });
 
-function PaymentsPage() {
-  const [paymentsList, setPaymentsList] = useState<Payment[]>([]);
+type PaymentRow = Payment & { dateAt: string };
 
-  useEffect(() => {
-    let active = true;
+function formatCurrencyTotals(items: PaymentRow[]): string {
+  if (items.length === 0) return money(0);
+  const totals = new Map<string, number>();
+  for (const p of items) {
+    const cur = p.currency || "INR";
+    totals.set(cur, (totals.get(cur) ?? 0) + p.amount);
+  }
+  return Array.from(totals.entries())
+    .map(([cur, amt]) => money(amt, cur))
+    .join(" + ");
+}
+
+function PaymentsPage() {
+  const [paymentsList, setPaymentsList] = useState<PaymentRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<PaymentRow | null>(null);
+  const [refunding, setRefunding] = useState<PaymentRow | null>(null);
+
+  const loadPayments = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getPayments()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((p: any) => ({
-          id: p.id,
-          user: p.customer_name || p.user || "User",
-          type: p.transaction_type || p.type || "Subscription",
+        const mapped: PaymentRow[] = list.map((p: any) => ({
+          id: String(p.id),
+          user: p.user_email || p.customer_name || p.user || "User",
+          type: (p.payment_type ||
+            p.transaction_type ||
+            p.type ||
+            "Subscription") as Payment["type"],
           amount: (p.amount_cents || 0) / 100,
           currency: p.currency || "INR",
           status: (p.status || "paid").toLowerCase() as Payment["status"],
-          method: p.payment_method || p.method || "UPI",
-          date: p.created_at ? new Date(p.created_at).toLocaleDateString() : "Recent",
+          method: p.method || p.payment_method || "—",
+          gatewayReference: p.gateway_reference || "",
+          receiptUrl: p.receipt_url || "",
+          refundedAmount: p.refunded_amount_cents ? p.refunded_amount_cents / 100 : undefined,
+          refundReason: p.refund_reason || "",
+          date: p.created_at ? new Date(p.created_at).toLocaleDateString() : "—",
+          dateAt: p.created_at || "",
         }));
         setPaymentsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live payments:", err);
-      });
-    return () => {
-      active = false;
-    };
+      .catch((err: any) => {
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load payments";
+        setError(msg);
+        toast.error("Failed to load payments", { description: msg });
+      })
+      .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    loadPayments();
+  }, [loadPayments]);
 
   const paid = paymentsList.filter((p) => p.status === "paid");
   const pending = paymentsList.filter((p) => p.status === "pending");
   const refunded = paymentsList.filter((p) => p.status === "refunded");
 
-  const columns: Column<Payment>[] = [
+  const columns: Column<PaymentRow>[] = [
     {
       key: "id",
       header: "Transaction",
@@ -98,7 +137,7 @@ function PaymentsPage() {
     },
   ];
 
-  const filters: FilterDef<Payment>[] = [
+  const filters: FilterDef<PaymentRow>[] = [
     {
       key: "status",
       label: "Status",
@@ -109,20 +148,22 @@ function PaymentsPage() {
       key: "type",
       label: "Type",
       options: ["Subscription", "Campaign", "Service", "Domain"],
-      match: (r, v) => r.type === v,
+      match: (r, v) => r.type.toLowerCase().includes(v.toLowerCase()),
     },
     {
       key: "method",
       label: "Method",
       options: ["UPI", "Card", "Netbanking", "Wallet"],
-      match: (r, v) => r.method === v,
+      match: (r, v) => r.method.toLowerCase() === v.toLowerCase(),
     },
     {
       key: "date",
       label: "Date",
       options: ["Last 30 days", "Last 90 days", "Older"],
       match: (r, v) => {
-        const days = (Date.now() - new Date(r.date).getTime()) / 86400000;
+        const ts = new Date(r.dateAt || r.date).getTime();
+        if (Number.isNaN(ts)) return false;
+        const days = (Date.now() - ts) / 86400000;
         return v === "Last 30 days" ? days <= 30 : v === "Last 90 days" ? days <= 90 : days > 90;
       },
     },
@@ -160,80 +201,151 @@ function PaymentsPage() {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          loading={loading}
           label="Collected"
-          value={money(paid.reduce((a, p) => a + p.amount, 0))}
+          value={formatCurrencyTotals(paid)}
           icon={CheckCircle2}
-          delta={10.3}
         />
         <StatCard
+          loading={loading}
           label="Pending"
-          value={money(pending.reduce((a, p) => a + p.amount, 0))}
+          value={formatCurrencyTotals(pending)}
           icon={Clock}
-          delta={-4.2}
         />
         <StatCard
+          loading={loading}
           label="Refunded"
-          value={money(refunded.reduce((a, p) => a + p.amount, 0))}
+          value={formatCurrencyTotals(refunded)}
           icon={ArrowDownRight}
-          delta={1.8}
         />
         <StatCard
+          loading={loading}
           label="Transactions"
           value={String(paymentsList.length)}
           icon={CheckCircle2}
-          delta={6.9}
         />
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={paymentsList}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search transaction or user…"
-          search={(r, t) => r.id.toLowerCase().includes(t) || r.user.toLowerCase().includes(t)}
-          mobileCard={(r) => (
-            <>
-              <div className="flex items-center gap-2">
-                <p className="num text-sm font-semibold">{r.id}</p>
-                <StatusBadge value={r.status} className="ml-auto" />
-              </div>
-              <p className="mt-1 truncate text-xs text-muted-foreground">{r.user}</p>
-              <p className="num mt-1 text-sm font-bold">
-                {money(r.amount, r.currency)}{" "}
-                <span className="text-xs font-normal text-muted-foreground">
-                  · {r.type} · {r.method}
-                </span>
-              </p>
-            </>
+      <DataTable
+        rows={paymentsList}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadPayments}
+        getId={(r) => r.id}
+        searchPlaceholder="Search transaction or user…"
+        search={(r, t) => r.id.toLowerCase().includes(t) || r.user.toLowerCase().includes(t)}
+        mobileCard={(r) => (
+          <>
+            <div className="flex items-center gap-2">
+              <p className="num text-sm font-semibold">{r.id}</p>
+              <StatusBadge value={r.status} className="ml-auto" />
+            </div>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{r.user}</p>
+            <p className="num mt-1 text-sm font-bold">
+              {money(r.amount, r.currency)}{" "}
+              <span className="text-xs font-normal text-muted-foreground">
+                · {r.type} · {r.method}
+              </span>
+            </p>
+          </>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              { label: "View receipt", onSelect: () => setReceipt(r) },
+              ...(r.status !== "refunded" && r.status !== "failed"
+                ? [
+                    {
+                      label: "Refund",
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: () => setRefunding(r),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      />
+
+      <ReasonDialog
+        open={Boolean(refunding)}
+        onOpenChange={(o) => !o && setRefunding(null)}
+        title={`Refund ${refunding ? money(refunding.amount, refunding.currency) : ""}?`}
+        description={`Issue a full refund for transaction ${refunding?.id ?? ""} (${refunding?.user ?? ""}).`}
+        confirmLabel="Issue refund"
+        destructive
+        onConfirm={async (reason) => {
+          if (!refunding) return;
+          try {
+            await adminApi.refundPayment(refunding.id, {
+              refund_amount_cents: Math.round(refunding.amount * 100),
+              reason,
+            });
+            setPaymentsList((all) =>
+              all.map((p) =>
+                p.id === refunding.id
+                  ? {
+                      ...p,
+                      status: "refunded",
+                      refundedAmount: refunding.amount,
+                      refundReason: reason,
+                    }
+                  : p,
+              ),
+            );
+            saved("Refund initiated", refunding.id);
+          } catch (err: any) {
+            toast.error("Failed to initiate refund", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
+          }
+        }}
+      />
+
+      <Dialog open={Boolean(receipt)} onOpenChange={(o) => !o && setReceipt(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Payment receipt</DialogTitle>
+            <DialogDescription className="num">{receipt?.id}</DialogDescription>
+          </DialogHeader>
+          {receipt && (
+            <dl className="divide-y divide-border/70 text-sm">
+              {[
+                ["Account", receipt.user],
+                ["Type", receipt.type],
+                ["Amount", `${money(receipt.amount, receipt.currency)} (${receipt.currency})`],
+                ["Status", receipt.status],
+                ["Method", receipt.method],
+                ["Gateway reference", receipt.gatewayReference || "—"],
+                ["Date", receipt.date],
+                ...(receipt.refundedAmount !== undefined
+                  ? [["Refunded", money(receipt.refundedAmount, receipt.currency)]]
+                  : []),
+                ...(receipt.refundReason ? [["Refund reason", receipt.refundReason]] : []),
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4 py-2">
+                  <dt className="text-xs text-muted-foreground">{k}</dt>
+                  <dd className="num min-w-0 break-all text-right font-medium capitalize">{v}</dd>
+                </div>
+              ))}
+            </dl>
           )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                { label: "View receipt", onSelect: () => saved("Receipt opened", r.id) },
-                {
-                  label: "Refund",
-                  destructive: true,
-                  separatorBefore: true,
-                  onSelect: async () => {
-                    try {
-                      await adminApi.refundPayment(r.id, {
-                        refund_amount_cents: Math.round(r.amount * 100),
-                        reason: "Admin initiated refund",
-                      });
-                      setPaymentsList((all) =>
-                        all.map((p) => (p.id === r.id ? { ...p, status: "refunded" } : p)),
-                      );
-                    } catch {}
-                    saved("Refund initiated", r.id);
-                  },
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+          <DialogFooter className="gap-2">
+            {receipt?.receiptUrl && (
+              <Button variant="outline" asChild>
+                <a href={receipt.receiptUrl} target="_blank" rel="noopener noreferrer">
+                  Open gateway receipt <ExternalLink className="size-3.5" />
+                </a>
+              </Button>
+            )}
+            <Button onClick={() => setReceipt(null)}>Close</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

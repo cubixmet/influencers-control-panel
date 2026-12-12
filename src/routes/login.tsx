@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { Lock, Eye, EyeOff } from "lucide-react";
 
 import { AuthLayout } from "@/components/admin/AuthLayout";
@@ -37,7 +37,12 @@ function LoginPage() {
     setErrorMessage("");
 
     try {
-      await authService.Login({ email, password });
+      const result = await authService.Login({ email, password });
+
+      if ("mfa_required" in result && result.mfa_required) {
+        void navigate({ to: "/mfa/verify" });
+        return;
+      }
 
       window.location.href = "/";
     } catch (error: any) {
@@ -58,7 +63,10 @@ function LoginPage() {
       subtitle="Use your corporate @influencers.com account."
     >
       {errorMessage && (
-        <div className="mb-4 text-xs text-destructive bg-destructive/10 p-2.5 rounded-md">
+        <div
+          role="alert"
+          className="mb-4 rounded-md bg-destructive/10 p-2.5 text-xs text-destructive"
+        >
           {errorMessage}
         </div>
       )}
@@ -68,6 +76,7 @@ function LoginPage() {
           <Input
             id="email"
             type="email"
+            autoComplete="email"
             className="h-10 w-full min-w-0 box-border"
             required
             autoFocus
@@ -82,6 +91,7 @@ function LoginPage() {
             <Input
               id="password"
               type={showPassword ? "text" : "password"}
+              autoComplete="current-password"
               className="h-10 w-full min-w-0 box-border pr-10"
               required
               value={password}
@@ -90,7 +100,7 @@ function LoginPage() {
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               aria-label={showPassword ? "Hide password" : "Show password"}
             >
               {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -109,12 +119,8 @@ function LoginPage() {
       <div className="mt-5 flex w-full min-w-0 box-border gap-2 rounded-lg border border-info/25 bg-info/10 p-3 text-xs text-info whitespace-normal break-words">
         <Lock className="mt-0.5 size-3.5 shrink-0" />
         <p className="min-w-0 flex-1 whitespace-normal break-words">
-          Restricted system. All sign-ins require two-factor authentication and are recorded in the
-          audit log. Got an invite?{" "}
-          <Link to="/invite/accept" search={{ token: "demo" }} className="font-semibold underline">
-            Accept it here
-          </Link>
-          .
+          Restricted system. All sign-ins are recorded in the audit log and subject to two-factor
+          verification when enabled on your account.
         </p>
       </div>
     </AuthLayout>

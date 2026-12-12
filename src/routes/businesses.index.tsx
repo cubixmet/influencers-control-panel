@@ -1,21 +1,16 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Building2, Download } from "lucide-react";
+import { Download } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { UserAvatar } from "@/components/admin/UserAvatar";
-import { ActionMenu, mockAction } from "@/components/admin/ActionMenu";
+import { ActionMenu } from "@/components/admin/ActionMenu";
 import { Button } from "@/components/ui/button";
-import {
-  FormDialog,
-  FormDrawer,
-  ReasonDialog,
-  saved,
-  type FieldDef,
-} from "@/components/admin/Dialogs";
-import { COUNTRY_OPTIONS, CITY_OPTIONS, businesses } from "@/data/mock";
+import { FormDrawer, ReasonDialog, saved, type FieldDef } from "@/components/admin/Dialogs";
+import { COUNTRY_OPTIONS, CITY_OPTIONS } from "@/data/mock";
 import type { Business } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 import { exportToCsv } from "@/lib/csv-export";
@@ -38,40 +33,60 @@ export const Route = createFileRoute("/businesses/")({
   component: BusinessesPage,
 });
 
-const TYPES = [...new Set(businesses.map((b) => b.type))].sort();
-
 function BusinessesPage() {
   const [rows, setRows] = useState<Business[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadBusinesses = useCallback(() => {
+    setLoading(true);
+    setError(null);
     let active = true;
     adminApi
       .getBusinesses()
       .then((res: any) => {
         if (!active) return;
         const list = res.results || (Array.isArray(res) ? res : []);
-        const mapped = list.map((b: any) => ({
+        const mapped: Business[] = list.map((b: any) => ({
           id: String(b.id),
           name: b.company_name || b.name || "Brand",
-          legalName: b.legal_name || b.name || "",
-          type: b.business_type || "Brand",
+          logo: b.logo_url || "",
+          type: b.business_type || b.type || "Brand",
           location: {
-            city: b.city || b.location?.city || "Kochi",
-            country: b.country || b.location?.country || "India",
+            city: b.location?.city || b.hq_city || "—",
+            country: b.location?.country || "—",
+            countryCode: b.location?.countryCode || "",
+            region: "",
+            district: "",
+            lat: 0,
+            lng: 0,
+            currency: "INR",
+            languages: [],
           },
-          contactName: b.contact_name || b.name || "Manager",
+          operatingLocations: [],
+          currency: "INR",
+          contactName: b.contact_name || "—",
           email: b.email || b.user?.email || "",
-          phone: b.phone || "",
-          campaigns: b.campaigns_count || 0,
-          subscription: b.subscription_plan || "Brand Free",
-          status: (b.status || "active").toLowerCase(),
-          joined: b.created_at ? new Date(b.created_at).toLocaleDateString() : "",
+          phone: b.contact_phone || b.phone || "",
+          campaigns: b.campaigns ?? b.campaigns_count ?? 0,
+          subscription: b.subscription || b.subscription_plan || "Free",
+          status: (b.status || "active").toLowerCase() as Business["status"],
+          verification: (
+            b.verification ||
+            b.verification_status ||
+            "unverified"
+          ).toLowerCase() as Business["verification"],
+          joined: b.joined || (b.created_at ? new Date(b.created_at).toLocaleDateString() : "—"),
+          about: b.about || "",
+          activity: [],
         }));
         setRows(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live businesses:", err);
+      .catch((err: any) => {
+        if (!active) return;
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load businesses";
+        setError(msg);
+        toast.error("Failed to load businesses", { description: msg });
         setRows([]);
       })
       .finally(() => {
@@ -82,24 +97,74 @@ function BusinessesPage() {
     };
   }, []);
 
-  const [adding, setAdding] = useState(false);
-  const [editing, setEditing] = useState<Business | null>(null);
+  useEffect(() => {
+    return loadBusinesses();
+  }, [loadBusinesses]);
+
+  const [moderating, setModerating] = useState<Business | null>(null);
   const [toggling, setToggling] = useState<{ b: Business; to: Business["status"] } | null>(null);
-  const fields: FieldDef[] = [
-    { name: "name", label: "Company name", required: true },
-    { name: "type", label: "Business type", type: "select", options: TYPES, required: true },
-    { name: "hq", label: "HQ location", placeholder: "City, Country", required: true },
-    { name: "email", label: "Contact email", type: "email", required: true },
-    { name: "phone", label: "Phone", type: "tel" },
-    { name: "plan", label: "Initial plan", type: "select", options: ["Free", "Pro", "Agency"] },
+
+  const moderateFields: FieldDef[] = [
+    {
+      name: "status",
+      label: "Account status",
+      type: "select",
+      options: [
+        { value: "ACTIVE", label: "Active" },
+        { value: "SUSPENDED", label: "Suspended" },
+        { value: "PENDING", label: "Pending" },
+      ],
+      required: true,
+    },
+    {
+      name: "verification_status",
+      label: "Verification status",
+      type: "select",
+      options: [
+        { value: "VERIFIED", label: "Verified" },
+        { value: "PENDING", label: "Pending" },
+        { value: "UNVERIFIED", label: "Unverified" },
+      ],
+      required: true,
+    },
   ];
+
+  const typeOptions = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.type).filter(Boolean))).sort(),
+    [rows],
+  );
+  const countryOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...COUNTRY_OPTIONS,
+          ...rows.map((r) => r.location.country).filter((c) => c && c !== "—"),
+        ]),
+      ).sort(),
+    [rows],
+  );
+  const cityOptions = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...CITY_OPTIONS,
+          ...rows.map((r) => r.location.city).filter((c) => c && c !== "—"),
+        ]),
+      ).sort(),
+    [rows],
+  );
+  const subscriptionOptions = useMemo(
+    () => Array.from(new Set(rows.map((r) => r.subscription).filter(Boolean))).sort(),
+    [rows],
+  );
+
   const columns: Column<Business>[] = [
     {
       key: "business",
       header: "Business",
       cell: (r) => (
         <Link to="/businesses/$id" params={{ id: r.id }} className="flex items-center gap-2.5">
-          <UserAvatar name={r.name} />
+          <UserAvatar src={r.logo} name={r.name} />
           <span className="min-w-0">
             <span className="block truncate text-sm font-medium hover:underline">{r.name}</span>
             <span className="num block truncate text-xs text-muted-foreground">{r.id}</span>
@@ -152,30 +217,19 @@ function BusinessesPage() {
     },
   ];
 
-  // Subscription column needs the plan name, not a status tone.
-  columns[5] = {
-    key: "subscription",
-    header: "Subscription",
-    cell: (r) => (
-      <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold">
-        {r.subscription}
-      </span>
-    ),
-  };
-
   const filters: FilterDef<Business>[] = [
-    { key: "type", label: "Business type", options: TYPES, match: (r, v) => r.type === v },
+    { key: "type", label: "Business type", options: typeOptions, match: (r, v) => r.type === v },
     {
       key: "country",
       label: "Country",
-      options: COUNTRY_OPTIONS,
+      options: countryOptions,
       match: (r, v) => r.location.country === v,
     },
-    { key: "city", label: "City", options: CITY_OPTIONS, match: (r, v) => r.location.city === v },
+    { key: "city", label: "City", options: cityOptions, match: (r, v) => r.location.city === v },
     {
       key: "subscription",
       label: "Subscription",
-      options: ["Free", "Pro", "Agency"],
+      options: subscriptionOptions,
       match: (r, v) => r.subscription === v,
     },
     {
@@ -190,154 +244,155 @@ function BusinessesPage() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Businesses"
-        description={`${rows.length} brand accounts across all markets.`}
+        description={
+          loading
+            ? "Loading brand accounts..."
+            : `${rows.length} brand accounts across all markets.`
+        }
         actions={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                exportToCsv(
-                  "businesses.csv",
-                  [
-                    { header: "ID", accessor: (b) => b.id },
-                    { header: "Name", accessor: (b) => b.name },
-                    { header: "Type", accessor: (b) => b.type },
-                    { header: "Email", accessor: (b) => b.email },
-                    { header: "Phone", accessor: (b) => b.phone },
-                    { header: "Status", accessor: (b) => b.status },
-                    { header: "Verification", accessor: (b) => b.verification },
-                    { header: "Subscription", accessor: (b) => b.subscription },
-                    { header: "City", accessor: (b) => b.location?.city || "" },
-                    { header: "Country", accessor: (b) => b.location?.country || "" },
-                  ],
-                  rows,
-                )
-              }
-            >
-              <Download className="size-4" /> Export
-            </Button>
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <Building2 className="size-4" /> Add Business
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              exportToCsv(
+                "businesses.csv",
+                [
+                  { header: "ID", accessor: (b) => b.id },
+                  { header: "Name", accessor: (b) => b.name },
+                  { header: "Type", accessor: (b) => b.type },
+                  { header: "Email", accessor: (b) => b.email },
+                  { header: "Phone", accessor: (b) => b.phone },
+                  { header: "Status", accessor: (b) => b.status },
+                  { header: "Verification", accessor: (b) => b.verification },
+                  { header: "Subscription", accessor: (b) => b.subscription },
+                  { header: "City", accessor: (b) => b.location?.city || "" },
+                  { header: "Country", accessor: (b) => b.location?.country || "" },
+                ],
+                rows,
+              )
+            }
+          >
+            <Download className="size-4" /> Export
+          </Button>
         }
       />
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={rows}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search business, contact or city…"
-          search={(r, t) =>
-            r.name.toLowerCase().includes(t) ||
-            r.contactName.toLowerCase().includes(t) ||
-            (r.location?.city || "").toLowerCase().includes(t)
-          }
-          mobileCard={(r) => (
-            <Link to="/businesses/$id" params={{ id: r.id }} className="block">
-              <div className="flex items-center gap-2.5">
-                <UserAvatar name={r.name} size={36} />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold">{r.name}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {r.type} · {r.location?.city || "Remote"},{" "}
-                    {r.location?.countryCode || r.location?.country || "Global"}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold">
-                  {r.subscription}
-                </span>
-                <span className="num ml-auto text-xs text-muted-foreground">
-                  {r.campaigns} campaigns
-                </span>
-              </div>
-            </Link>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                {
-                  label: "View",
-                  node: (
-                    <Link to="/businesses/$id" params={{ id: r.id }}>
-                      View
-                    </Link>
-                  ),
-                },
-                { label: "Edit", onSelect: () => setEditing(r) },
-                { label: "View Campaigns", node: <Link to="/campaigns">View Campaigns</Link> },
-                { label: "Activate", onSelect: () => setToggling({ b: r, to: "active" }) },
-                {
-                  label: "Suspend",
-                  onSelect: () => setToggling({ b: r, to: "suspended" }),
-                  destructive: true,
-                  separatorBefore: true,
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
-
-      <FormDialog
-        open={adding}
-        onOpenChange={setAdding}
-        title="Add business"
-        description="Manually onboard a brand account. An invite email is sent to the contact."
-        fields={fields}
-        initial={{ plan: "Free" }}
-        submitLabel="Create business"
-        onSubmit={(v) =>
-          saved("Business created", `${String(v["name"])} was invited to the Business App.`)
+      <DataTable
+        rows={rows}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadBusinesses}
+        getId={(r) => r.id}
+        searchPlaceholder="Search business, contact or city…"
+        search={(r, t) =>
+          r.name.toLowerCase().includes(t) ||
+          r.contactName.toLowerCase().includes(t) ||
+          (r.location?.city || "").toLowerCase().includes(t)
         }
+        mobileCard={(r) => (
+          <Link to="/businesses/$id" params={{ id: r.id }} className="block">
+            <div className="flex items-center gap-2.5">
+              <UserAvatar src={r.logo} name={r.name} size={36} />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold">{r.name}</p>
+                <p className="truncate text-xs text-muted-foreground">
+                  {r.type} · {r.location?.city || "—"},{" "}
+                  {r.location?.countryCode || r.location?.country || "—"}
+                </p>
+              </div>
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              <span className="rounded-full border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold">
+                {r.subscription}
+              </span>
+              <span className="num ml-auto text-xs text-muted-foreground">
+                {r.campaigns} campaigns
+              </span>
+            </div>
+          </Link>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "View",
+                node: (
+                  <Link to="/businesses/$id" params={{ id: r.id }}>
+                    View
+                  </Link>
+                ),
+              },
+              { label: "Moderate", onSelect: () => setModerating(r) },
+              {
+                label: "View Campaigns",
+                node: (
+                  <Link to="/campaigns" search={{ business: r.name } as never}>
+                    View Campaigns
+                  </Link>
+                ),
+              },
+              ...(r.status !== "active"
+                ? [{ label: "Activate", onSelect: () => setToggling({ b: r, to: "active" }) }]
+                : []),
+              ...(r.status !== "suspended"
+                ? [
+                    {
+                      label: "Suspend",
+                      onSelect: () => setToggling({ b: r, to: "suspended" }),
+                      destructive: true,
+                      separatorBefore: true,
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
       />
+
       <FormDrawer
-        open={Boolean(editing)}
-        onOpenChange={(o) => !o && setEditing(null)}
-        title={`Edit ${editing?.name ?? "business"}`}
-        fields={fields}
+        open={Boolean(moderating)}
+        onOpenChange={(o) => !o && setModerating(null)}
+        title={`Moderate ${moderating?.name ?? "business"}`}
+        description="Update account access and verification clearance."
+        fields={moderateFields}
         initial={
-          editing
+          moderating
             ? {
-                name: editing.name,
-                type: editing.type,
-                hq: `${editing.location.city}, ${editing.location.country}`,
-                email: editing.email,
-                phone: editing.phone,
-                plan: editing.subscription.replace(/^Business /, ""),
+                status: moderating.status.toUpperCase(),
+                verification_status: moderating.verification.toUpperCase(),
               }
             : {}
         }
         onSubmit={async (v) => {
-          if (!editing) return;
+          if (!moderating) return;
+          const nextStatus = String(v["status"]);
+          const nextVerification = String(v["verification_status"]);
           try {
-            await adminApi.moderateBusiness(editing.id, {
-              status: editing.status === "suspended" ? "SUSPENDED" : "ACTIVE",
-              verification_status: editing.verification === "verified" ? "VERIFIED" : "PENDING",
+            await adminApi.moderateBusiness(moderating.id, {
+              status: nextStatus,
+              verification_status: nextVerification,
             });
-          } catch (err) {
-            console.warn("Failed to update business on backend:", err);
+            setRows((rs) =>
+              rs.map((b) =>
+                b.id === moderating.id
+                  ? {
+                      ...b,
+                      status: nextStatus.toLowerCase() as Business["status"],
+                      verification: nextVerification.toLowerCase() as Business["verification"],
+                    }
+                  : b,
+              ),
+            );
+            saved("Business updated", moderating.name);
+          } catch (err: any) {
+            toast.error("Failed to update business", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
           }
-          setRows((rs) =>
-            rs.map((b) =>
-              b.id === editing.id
-                ? {
-                    ...b,
-                    name: String(v["name"]),
-                    type: String(v["type"]),
-                    email: String(v["email"]),
-                    phone: String(v["phone"]),
-                  }
-                : b,
-            ),
-          );
-          saved("Business updated", String(v["name"]));
         }}
       />
       <ReasonDialog
@@ -355,23 +410,27 @@ function BusinessesPage() {
         }
         confirmLabel={toggling?.to === "suspended" ? "Suspend account" : "Activate account"}
         destructive={toggling?.to === "suspended"}
-        onConfirm={async () => {
+        onConfirm={async (reason) => {
           if (!toggling) return;
           const nextStatus = toggling.to === "suspended" ? "SUSPENDED" : "ACTIVE";
           try {
             await adminApi.moderateBusiness(toggling.b.id, {
               status: nextStatus,
+              reason,
             });
-          } catch (err) {
-            console.warn("Failed to toggle business status on backend:", err);
+            setRows((rs) =>
+              rs.map((b) => (b.id === toggling.b.id ? { ...b, status: toggling.to } : b)),
+            );
+            saved(
+              toggling.to === "suspended" ? "Account suspended" : "Account activated",
+              toggling.b.name,
+            );
+          } catch (err: any) {
+            toast.error("Failed to update account status", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
           }
-          setRows((rs) =>
-            rs.map((b) => (b.id === toggling.b.id ? { ...b, status: toggling.to } : b)),
-          );
-          saved(
-            toggling.to === "suspended" ? "Account suspended" : "Account activated",
-            toggling.b.name,
-          );
         }}
       />
     </div>

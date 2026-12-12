@@ -34,6 +34,8 @@ export interface PortfolioItem {
   type: "image" | "video";
   brand: string;
   date: string;
+  url?: string;
+  thumbnail?: string;
 }
 
 export interface CreatorService {
@@ -159,6 +161,7 @@ export interface DomainRecord {
   ssl: "active" | "pending" | "failed";
   websiteStatus: "published" | "draft" | "suspended";
   created: string;
+  dnsTxtToken?: string;
 }
 
 export interface SocialPlatform {
@@ -217,6 +220,7 @@ export interface MediaItem {
   creator: string;
   size: number;
   uploaded: string;
+  cdnUrl?: string;
 }
 
 export interface VerificationItem {
@@ -248,6 +252,10 @@ export interface Payment {
   status: "paid" | "pending" | "failed" | "refunded";
   date: string;
   method: string;
+  gatewayReference?: string;
+  receiptUrl?: string;
+  refundedAmount?: number;
+  refundReason?: string;
 }
 
 export interface Ticket {
@@ -269,6 +277,7 @@ export interface NotificationItem {
   audience: string;
   schedule: string;
   status: "sent" | "scheduled" | "draft";
+  is_read?: boolean;
 }
 
 export interface AuditLog {
@@ -310,5 +319,6 @@ export interface TicketMessage {
   author: string;
   body: string;
   time: string;
+  attachmentUrl?: string;
   attachment?: { name: string; size: string } | undefined;
 }

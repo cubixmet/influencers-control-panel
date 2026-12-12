@@ -1,13 +1,14 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, ClipboardList, Download, Users, Wallet } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { StatCard } from "@/components/admin/StatCard";
 import { ActionMenu } from "@/components/admin/ActionMenu";
-import { saved } from "@/components/admin/Dialogs";
+import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
 import { CATEGORY_NAMES, COUNTRY_OPTIONS, money } from "@/data/mock";
 import type { Requirement } from "@/data/types";
@@ -32,19 +33,37 @@ export const Route = createFileRoute("/requirements/")({
   component: RequirementsPage,
 });
 
+function formatMixedTotals(items: { budget: number; currency: string }[]) {
+  if (items.length === 0) return money(0);
+  const byCurrency = new Map<string, number>();
+  for (const item of items) {
+    const cur = item.currency || "INR";
+    byCurrency.set(cur, (byCurrency.get(cur) || 0) + (item.budget || 0));
+  }
+  return Array.from(byCurrency.entries())
+    .map(([cur, amt]) => money(amt, cur))
+    .join(" + ");
+}
+
 function RequirementsPage() {
   const navigate = useNavigate();
   const [requirementsList, setRequirementsList] = useState<Requirement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingAction, setPendingAction] = useState<{
+    req: Requirement;
+    status: "hidden" | "closed";
+  } | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadRequirements = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getRequirements()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
         const mapped = list.map((r: any) => ({
-          id: r.id,
+          id: String(r.id),
           title: r.title,
           business: r.business_name || r.business || "Business",
           category: r.category_name || r.category || "General",
@@ -58,18 +77,29 @@ function RequirementsPage() {
         }));
         setRequirementsList(mapped);
       })
-      .catch((err) => {
-        console.warn("Could not load live requirements:", err);
-      });
-    return () => {
-      active = false;
-    };
+      .catch((err: any) => {
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load requirements";
+        setError(msg);
+        toast.error("Failed to load requirements", { description: msg });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  const totalBudget = requirementsList.reduce((a, r) => a + (r.budget || 0), 0);
+  useEffect(() => {
+    loadRequirements();
+  }, [loadRequirements]);
+
+  const totalBudgetText = useMemo(() => formatMixedTotals(requirementsList), [requirementsList]);
   const openCount = requirementsList.filter((r) => r.status === "open").length;
   const totalApps = requirementsList.reduce((a, r) => a + (r.applications || 0), 0);
   const totalNeeded = requirementsList.reduce((a, r) => a + (r.creatorsNeeded || 0), 0);
+
+  const locationOptions = useMemo(() => {
+    const fromRows = requirementsList
+      .map((r) => r.location.split(",").pop()?.trim() || r.location)
+      .filter(Boolean);
+    return Array.from(new Set(["Remote", ...COUNTRY_OPTIONS, ...fromRows])).sort();
+  }, [requirementsList]);
 
   const columns: Column<Requirement>[] = [
     {
@@ -137,8 +167,12 @@ function RequirementsPage() {
     {
       key: "location",
       label: "Country",
-      options: COUNTRY_OPTIONS,
-      match: (r, v) => r.location.endsWith(v),
+      options: locationOptions,
+      match: (r, v) => {
+        const needle = v.toLowerCase();
+        const loc = r.location.toLowerCase();
+        return loc === needle || loc.split(",").some((part) => part.trim() === needle) || loc.includes(needle);
+      },
     },
     {
       key: "business",
@@ -179,102 +213,141 @@ function RequirementsPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          loading={loading}
           label="Total requirements"
           value={String(requirementsList.length)}
           icon={ClipboardList}
-          delta={8.2}
         />
-        <StatCard label="Open" value={String(openCount)} icon={CheckCircle2} delta={4.1} />
-        <StatCard label="Total applications" value={String(totalApps)} icon={Users} delta={12.5} />
+        <StatCard loading={loading} label="Open" value={String(openCount)} icon={CheckCircle2} />
+        <StatCard loading={loading} label="Total applications" value={String(totalApps)} icon={Users} />
         <StatCard
+          loading={loading}
           label="Total budget"
-          value={money(totalBudget)}
+          value={totalBudgetText}
           icon={Wallet}
-          delta={6.3}
           hint={`${totalNeeded} creators needed`}
         />
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={requirementsList}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search requirement or business…"
-          search={(r, t) =>
-            r.title.toLowerCase().includes(t) || r.business.toLowerCase().includes(t)
+      <DataTable
+        rows={requirementsList}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadRequirements}
+        getId={(r) => r.id}
+        searchPlaceholder="Search requirement or business…"
+        search={(r, t) =>
+          r.title.toLowerCase().includes(t) || r.business.toLowerCase().includes(t)
+        }
+        onRowClick={(r) => navigate({ to: "/requirements/$id", params: { id: r.id } })}
+        mobileCard={(r) => (
+          <Link to="/requirements/$id" params={{ id: r.id }} className="block">
+            <p className="truncate text-sm font-semibold hover:underline">{r.title}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {r.business} · {r.location}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              <span className="num text-xs font-semibold">{money(r.budget, r.currency)}</span>
+              <span className="num ml-auto text-xs text-muted-foreground">
+                {r.applications} applications
+              </span>
+            </div>
+          </Link>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "View requirement",
+                node: (
+                  <Link to="/requirements/$id" params={{ id: r.id }}>
+                    View requirement
+                  </Link>
+                ),
+              },
+              ...(r.status !== "featured"
+                ? [
+                    {
+                      label: "Feature",
+                      onSelect: async () => {
+                        try {
+                          await adminApi.moderateRequirement(r.id, { status: "FEATURED" });
+                          setRequirementsList((all) =>
+                            all.map((x) => (x.id === r.id ? { ...x, status: "featured" } : x)),
+                          );
+                          saved("Requirement featured", r.title);
+                        } catch (err: any) {
+                          toast.error("Failed to feature requirement", {
+                            description: err?.response?.data?.detail || err?.message,
+                          });
+                        }
+                      },
+                    },
+                  ]
+                : []),
+              ...(r.status !== "hidden"
+                ? [
+                    {
+                      label: "Hide",
+                      onSelect: () => setPendingAction({ req: r, status: "hidden" }),
+                    },
+                  ]
+                : []),
+              ...(r.status !== "closed"
+                ? [
+                    {
+                      label: "Close",
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: () => setPendingAction({ req: r, status: "closed" }),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingAction)}
+        onOpenChange={(o) => !o && setPendingAction(null)}
+        title={
+          pendingAction?.status === "closed"
+            ? `Close "${pendingAction.req.title}"?`
+            : `Hide "${pendingAction?.req.title ?? ""}"?`
+        }
+        description={
+          pendingAction?.status === "closed"
+            ? "Closing stops new creator submissions on this requirement."
+            : "Hiding removes this requirement from public creator feeds."
+        }
+        confirmLabel={pendingAction?.status === "closed" ? "Close requirement" : "Hide requirement"}
+        destructive={pendingAction?.status === "closed"}
+        onConfirm={async () => {
+          if (!pendingAction) return;
+          const next = pendingAction.status;
+          try {
+            await adminApi.moderateRequirement(pendingAction.req.id, { status: next.toUpperCase() });
+            setRequirementsList((all) =>
+              all.map((x) => (x.id === pendingAction.req.id ? { ...x, status: next } : x)),
+            );
+            saved(
+              next === "closed" ? "Requirement closed" : "Requirement hidden",
+              pendingAction.req.title,
+            );
+          } catch (err: any) {
+            toast.error(`Failed to ${next} requirement`, {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
           }
-          onRowClick={(r) => navigate({ to: "/requirements/$id", params: { id: r.id } })}
-          mobileCard={(r) => (
-            <Link to="/requirements/$id" params={{ id: r.id }} className="block">
-              <p className="truncate text-sm font-semibold hover:underline">{r.title}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {r.business} · {r.location}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <span className="num text-xs font-semibold">{money(r.budget, r.currency)}</span>
-                <span className="num ml-auto text-xs text-muted-foreground">
-                  {r.applications} applications
-                </span>
-              </div>
-            </Link>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                {
-                  label: "View requirement",
-                  node: (
-                    <Link to="/requirements/$id" params={{ id: r.id }}>
-                      View requirement
-                    </Link>
-                  ),
-                },
-                {
-                  label: "Feature",
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateRequirement(r.id, { status: "FEATURED" });
-                      setRequirementsList((all) =>
-                        all.map((x) => (x.id === r.id ? { ...x, status: "featured" } : x)),
-                      );
-                    } catch {}
-                    saved("Requirement featured", r.title);
-                  },
-                },
-                {
-                  label: "Hide",
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateRequirement(r.id, { status: "HIDDEN" });
-                      setRequirementsList((all) =>
-                        all.map((x) => (x.id === r.id ? { ...x, status: "hidden" } : x)),
-                      );
-                    } catch {}
-                    saved("Requirement hidden", r.title);
-                  },
-                },
-                {
-                  label: "Close",
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateRequirement(r.id, { status: "CLOSED" });
-                      setRequirementsList((all) =>
-                        all.map((x) => (x.id === r.id ? { ...x, status: "closed" } : x)),
-                      );
-                    } catch {}
-                    saved("Requirement closed", r.title);
-                  },
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+        }}
+      />
     </div>
   );
 }

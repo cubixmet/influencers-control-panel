@@ -1,19 +1,25 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, Download, Megaphone, Users, Wallet } from "lucide-react";
+import { CheckCircle2, Download, Megaphone, Sparkles, Users, Wallet, X } from "lucide-react";
+import { toast } from "sonner";
 
 import { PageHeader } from "@/components/admin/PageHeader";
 import { DataTable, type Column, type FilterDef } from "@/components/admin/DataTable";
 import { StatusBadge } from "@/components/admin/StatusBadge";
 import { StatCard } from "@/components/admin/StatCard";
-import { ActionMenu, mockAction } from "@/components/admin/ActionMenu";
+import { ActionMenu } from "@/components/admin/ActionMenu";
+import { ConfirmDialog, saved } from "@/components/admin/Dialogs";
 import { Button } from "@/components/ui/button";
-import { CATEGORY_NAMES, businesses, campaigns as initialCampaigns, money } from "@/data/mock";
+import { CATEGORY_NAMES, money } from "@/data/mock";
 import type { Campaign } from "@/data/types";
 import { adminApi } from "@/lib/admin-api";
 import { exportToCsv } from "@/lib/csv-export";
 
 export const Route = createFileRoute("/campaigns/")({
+  validateSearch: (search: Record<string, unknown>): { business?: string } =>
+    typeof search["business"] === "string" && search["business"]
+      ? { business: search["business"] }
+      : {},
   head: () => ({
     meta: [
       { title: "Campaign Management — Influencers.com SaaS Manager" },
@@ -42,39 +48,99 @@ const STATUSES: Campaign["status"][] = [
   "cancelled",
 ];
 
+type CampaignRow = Campaign & { createdAt: string; featured: boolean };
+
+function formatMixedTotals(items: { budget: number; currency: string }[]) {
+  if (items.length === 0) return money(0);
+  const byCurrency = new Map<string, number>();
+  for (const item of items) {
+    const cur = item.currency || "INR";
+    byCurrency.set(cur, (byCurrency.get(cur) || 0) + (item.budget || 0));
+  }
+  return Array.from(byCurrency.entries())
+    .map(([cur, amt]) => money(amt, cur))
+    .join(" + ");
+}
+
 function CampaignsPage() {
   const navigate = useNavigate();
-  const [campaignsList, setCampaignsList] = useState<Campaign[]>([]);
+  const { business: businessFilter } = Route.useSearch();
+  const [campaignsList, setCampaignsList] = useState<CampaignRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<CampaignRow | null>(null);
 
-  useEffect(() => {
-    let active = true;
+  const loadCampaigns = useCallback(() => {
+    setLoading(true);
+    setError(null);
     adminApi
       .getCampaigns()
       .then((res: any) => {
-        if (!active) return;
         const list = res?.results || (Array.isArray(res) ? res : []);
-        setCampaignsList(list);
+        setCampaignsList(
+          list.map((c: any) => ({
+            id: String(c.id),
+            title: c.title,
+            businessId: String(c.business_id || c.businessId || ""),
+            business: c.business_name || c.business || "Business",
+            category: c.category_name || c.category || "General",
+            budget: c.budget ?? Math.round((c.total_budget_cents || 0) / 100),
+            creators: c.creators ?? c.creators_needed ?? 0,
+            applications: c.applications_count ?? c.applications ?? 0,
+            status: (c.status || "draft").toLowerCase().replace(/_/g, " ") as Campaign["status"],
+            created: c.created_at ? new Date(c.created_at).toLocaleDateString() : "—",
+            createdAt: c.created_at || "",
+            deadline: c.deadline || "—",
+            location: c.location_text || c.location || "—",
+            currency: c.currency || "INR",
+            featured: Boolean(c.is_featured),
+          })),
+        );
       })
-      .catch((err) => {
-        console.warn("Could not load live campaigns:", err);
-      });
-    return () => {
-      active = false;
-    };
+      .catch((err: any) => {
+        const msg = err?.response?.data?.detail || err?.message || "Failed to load campaigns";
+        setError(msg);
+        toast.error("Failed to load campaigns", { description: msg });
+      })
+      .finally(() => setLoading(false));
   }, []);
 
-  const totalBudget = campaignsList.reduce((a, c) => a + (c.budget || 0), 0);
-  const active = campaignsList.filter((c) => c.status === "active").length;
-  const completed = campaignsList.filter((c) => c.status === "completed").length;
-  const creators = campaignsList.reduce((a, c) => a + c.creators, 0);
+  useEffect(() => {
+    loadCampaigns();
+  }, [loadCampaigns]);
 
-  const columns: Column<Campaign>[] = [
+  const visibleRows = useMemo(
+    () =>
+      businessFilter
+        ? campaignsList.filter((c) => c.business.toLowerCase() === businessFilter.toLowerCase())
+        : campaignsList,
+    [campaignsList, businessFilter],
+  );
+
+  const totalBudgetText = useMemo(() => formatMixedTotals(visibleRows), [visibleRows]);
+  const active = visibleRows.filter((c) => c.status === "active").length;
+  const completed = visibleRows.filter((c) => c.status === "completed").length;
+  const creators = visibleRows.reduce((a, c) => a + c.creators, 0);
+
+  const businessOptions = useMemo(
+    () => Array.from(new Set(campaignsList.map((c) => c.business).filter(Boolean))).sort(),
+    [campaignsList],
+  );
+
+  const columns: Column<CampaignRow>[] = [
     {
       key: "campaign",
       header: "Campaign",
       cell: (r) => (
         <Link to="/campaigns/$id" params={{ id: r.id }} className="group/link block min-w-0">
-          <p className="truncate text-sm font-medium group-hover/link:underline">{r.title}</p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-sm font-medium group-hover/link:underline">{r.title}</p>
+            {r.featured && (
+              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                <Sparkles className="size-2.5" /> Featured
+              </span>
+            )}
+          </div>
           <p className="num truncate text-xs text-muted-foreground">
             {r.id} · {r.location}
           </p>
@@ -119,7 +185,7 @@ function CampaignsPage() {
     },
   ];
 
-  const filters: FilterDef<Campaign>[] = [
+  const filters: FilterDef<CampaignRow>[] = [
     { key: "status", label: "Status", options: STATUSES, match: (r, v) => r.status === v },
     {
       key: "category",
@@ -130,7 +196,7 @@ function CampaignsPage() {
     {
       key: "business",
       label: "Business",
-      options: businesses.map((b) => b.name),
+      options: businessOptions,
       match: (r, v) => r.business === v,
     },
     {
@@ -149,7 +215,9 @@ function CampaignsPage() {
       label: "Date",
       options: ["Last 30 days", "Last 90 days", "Older"],
       match: (r, v) => {
-        const days = (Date.now() - new Date(r.created).getTime()) / 86400000;
+        const ts = new Date(r.createdAt || r.created).getTime();
+        if (Number.isNaN(ts)) return false;
+        const days = (Date.now() - ts) / 86400000;
         return v === "Last 30 days" ? days <= 30 : v === "Last 90 days" ? days <= 90 : days > 90;
       },
     },
@@ -180,7 +248,7 @@ function CampaignsPage() {
                   { header: "Created", accessor: (c) => c.created },
                   { header: "Deadline", accessor: (c) => c.deadline },
                 ],
-                campaignsList,
+                visibleRows,
               )
             }
           >
@@ -189,90 +257,143 @@ function CampaignsPage() {
         }
       />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      {businessFilter && (
+        <div className="panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+          <span>
+            Scoped to business: <strong>{businessFilter}</strong>
+          </span>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-2 text-xs"
+            onClick={() => void navigate({ to: "/campaigns", search: {} })}
+          >
+            <X className="size-3.5" /> Show all campaigns
+          </Button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
+          loading={loading}
           label="Total campaigns"
-          value={String(campaignsList.length)}
+          value={String(visibleRows.length)}
           icon={Megaphone}
-          delta={9.4}
         />
-        <StatCard label="Active now" value={String(active)} icon={Megaphone} delta={5.2} />
-        <StatCard label="Completed" value={String(completed)} icon={CheckCircle2} delta={13.8} />
+        <StatCard loading={loading} label="Active now" value={String(active)} icon={Megaphone} />
         <StatCard
+          loading={loading}
+          label="Completed"
+          value={String(completed)}
+          icon={CheckCircle2}
+        />
+        <StatCard
+          loading={loading}
           label="Committed budget"
-          value={money(totalBudget)}
+          value={totalBudgetText}
           icon={Wallet}
-          delta={7.1}
           hint={`${creators} creator slots`}
         />
       </div>
 
-      <div className="w-full overflow-x-auto">
-        <DataTable
-          rows={campaignsList}
-          columns={columns}
-          filters={filters}
-          getId={(r) => r.id}
-          searchPlaceholder="Search campaign or business…"
-          search={(r, t) =>
-            r.title.toLowerCase().includes(t) || r.business.toLowerCase().includes(t)
+      <DataTable
+        rows={visibleRows}
+        columns={columns}
+        filters={filters}
+        loading={loading}
+        error={error}
+        onRetry={loadCampaigns}
+        getId={(r) => r.id}
+        searchPlaceholder="Search campaign or business…"
+        search={(r, t) =>
+          r.title.toLowerCase().includes(t) || r.business.toLowerCase().includes(t)
+        }
+        onRowClick={(r) => navigate({ to: "/campaigns/$id", params: { id: r.id } })}
+        mobileCard={(r) => (
+          <Link to="/campaigns/$id" params={{ id: r.id }} className="block">
+            <p className="truncate text-sm font-semibold hover:underline">{r.title}</p>
+            <p className="truncate text-xs text-muted-foreground">
+              {r.business} · {r.category}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <StatusBadge value={r.status} />
+              {r.featured && <StatusBadge value="featured" />}
+              <span className="num text-xs font-semibold">{money(r.budget, r.currency)}</span>
+              <span className="num ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <Users className="size-3" /> {r.creators}
+              </span>
+            </div>
+          </Link>
+        )}
+        rowAction={(r) => (
+          <ActionMenu
+            items={[
+              {
+                label: "View campaign",
+                node: (
+                  <Link to="/campaigns/$id" params={{ id: r.id }}>
+                    View campaign
+                  </Link>
+                ),
+              },
+              {
+                label: r.featured ? "Unfeature campaign" : "Feature campaign",
+                onSelect: async () => {
+                  const nextFeatured = !r.featured;
+                  try {
+                    await adminApi.moderateCampaign(r.id, { is_featured: nextFeatured });
+                    setCampaignsList((all) =>
+                      all.map((c) => (c.id === r.id ? { ...c, featured: nextFeatured } : c)),
+                    );
+                    saved(
+                      nextFeatured ? "Campaign featured" : "Campaign unfeatured",
+                      r.title,
+                    );
+                  } catch (err: any) {
+                    toast.error("Failed to update featured status", {
+                      description: err?.response?.data?.detail || err?.message,
+                    });
+                  }
+                },
+              },
+              ...(r.status !== "cancelled"
+                ? [
+                    {
+                      label: "Cancel campaign",
+                      destructive: true,
+                      separatorBefore: true,
+                      onSelect: () => setCancelling(r),
+                    },
+                  ]
+                : []),
+            ]}
+          />
+        )}
+      />
+
+      <ConfirmDialog
+        open={Boolean(cancelling)}
+        onOpenChange={(o) => !o && setCancelling(null)}
+        title={`Cancel "${cancelling?.title ?? "campaign"}"?`}
+        description="Cancelling stops creator applications and marks this campaign as cancelled."
+        confirmLabel="Cancel campaign"
+        destructive
+        onConfirm={async () => {
+          if (!cancelling) return;
+          try {
+            await adminApi.moderateCampaign(cancelling.id, { status: "CANCELLED" });
+            setCampaignsList((all) =>
+              all.map((c) => (c.id === cancelling.id ? { ...c, status: "cancelled" } : c)),
+            );
+            saved("Campaign cancelled", cancelling.title);
+          } catch (err: any) {
+            toast.error("Failed to cancel campaign", {
+              description: err?.response?.data?.detail || err?.message,
+            });
+            throw err;
           }
-          onRowClick={(r) => navigate({ to: "/campaigns/$id", params: { id: r.id } })}
-          mobileCard={(r) => (
-            <Link to="/campaigns/$id" params={{ id: r.id }} className="block">
-              <p className="truncate text-sm font-semibold hover:underline">{r.title}</p>
-              <p className="truncate text-xs text-muted-foreground">
-                {r.business} · {r.category}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <StatusBadge value={r.status} />
-                <span className="num text-xs font-semibold">{money(r.budget, r.currency)}</span>
-                <span className="num ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Users className="size-3" /> {r.creators}
-                </span>
-              </div>
-            </Link>
-          )}
-          rowAction={(r) => (
-            <ActionMenu
-              items={[
-                {
-                  label: "View campaign",
-                  node: (
-                    <Link to="/campaigns/$id" params={{ id: r.id }}>
-                      View campaign
-                    </Link>
-                  ),
-                },
-                {
-                  label: "Feature campaign",
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateCampaign(r.id, { is_featured: true });
-                      setCampaignsList((all) =>
-                        all.map((c) => (c.id === r.id ? { ...c, isFeatured: true } : c)),
-                      );
-                    } catch {}
-                  },
-                },
-                {
-                  label: "Cancel campaign",
-                  destructive: true,
-                  separatorBefore: true,
-                  onSelect: async () => {
-                    try {
-                      await adminApi.moderateCampaign(r.id, { status: "CANCELLED" });
-                      setCampaignsList((all) =>
-                        all.map((c) => (c.id === r.id ? { ...c, status: "cancelled" } : c)),
-                      );
-                    } catch {}
-                  },
-                },
-              ]}
-            />
-          )}
-        />
-      </div>
+        }}
+      />
     </div>
   );
 }

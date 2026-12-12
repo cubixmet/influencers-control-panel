@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Filter, Search, SearchX, X } from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, Filter, Inbox, Search, SearchX, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -10,7 +11,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +50,10 @@ interface Props<T> {
   pageSize?: number;
   toolbarExtra?: ReactNode;
   onRowClick?: (row: T) => void;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  emptyState?: ReactNode;
 }
 
 export function DataTable<T>({
@@ -56,12 +68,17 @@ export function DataTable<T>({
   pageSize = 10,
   toolbarExtra,
   onRowClick,
+  loading: loadingProp = false,
+  error,
+  onRetry,
+  emptyState,
 }: Props<T>) {
   const [term, setTerm] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [page, setPage] = useState(1);
-  const [loading, setLoading] = useState(false);
+  const [filtering, setFiltering] = useState(false);
   const first = useRef(true);
+  const loading = Boolean(loadingProp || filtering);
 
   // Brief shimmer while search / filters change (simulates a server query).
   useEffect(() => {
@@ -69,8 +86,8 @@ export function DataTable<T>({
       first.current = false;
       return;
     }
-    setLoading(true);
-    const t = setTimeout(() => setLoading(false), 280);
+    setFiltering(true);
+    const t = setTimeout(() => setFiltering(false), 280);
     return () => clearTimeout(t);
   }, [term, values]);
 
@@ -96,32 +113,97 @@ export function DataTable<T>({
   const slice = filtered.slice((current - 1) * pageSize, current * pageSize);
   const activeFilters = Object.values(values).filter((v) => v && v !== "all").length;
 
-  const filterControls = (
+  const filterControls = (withLabels = false) => (
     <>
-      {filters.map((f) => (
-        <Select
-          key={f.key}
-          value={values[f.key] ?? "all"}
-          onValueChange={(v) => {
-            setValues((s) => ({ ...s, [f.key]: v }));
-            setPage(1);
-          }}
-        >
-          <SelectTrigger className="h-9 w-full text-xs sm:w-auto sm:min-w-[9.5rem]">
-            <SelectValue placeholder={f.label} />
-          </SelectTrigger>
-          <SelectContent className="max-h-72">
-            <SelectItem value="all">All {f.label.toLowerCase()}</SelectItem>
-            {f.options.map((o) => (
-              <SelectItem key={o} value={o} className="capitalize">
-                {o}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      ))}
+      {filters.map((f) => {
+        const triggerId = withLabels ? `mobile-filter-${f.key}` : undefined;
+        const select = (
+          <Select
+            key={f.key}
+            value={values[f.key] ?? "all"}
+            onValueChange={(v) => {
+              setValues((s) => ({ ...s, [f.key]: v }));
+              setPage(1);
+            }}
+          >
+            <SelectTrigger id={triggerId} className="h-9 w-full text-xs sm:w-auto sm:min-w-[9.5rem]">
+              <SelectValue placeholder={f.label} />
+            </SelectTrigger>
+            <SelectContent className="max-h-72">
+              <SelectItem value="all">All {f.label.toLowerCase()}</SelectItem>
+              {f.options.map((o) => (
+                <SelectItem key={o} value={o} className="capitalize">
+                  {o}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        );
+        if (!withLabels) return select;
+        return (
+          <div key={f.key} className="grid gap-1.5">
+            <Label htmlFor={triggerId} className="text-xs font-medium text-muted-foreground">
+              {f.label}
+            </Label>
+            {select}
+          </div>
+        );
+      })}
     </>
   );
+
+  const hasFilters = Boolean(term || activeFilters > 0);
+
+  const statePanel = (() => {
+    if (loading) return null;
+    if (error) {
+      return (
+        <div className="flex flex-col items-center gap-2 px-4 py-12 text-center" role="alert">
+          <span className="grid size-10 place-items-center rounded-full bg-destructive/10 text-destructive">
+            <AlertCircle className="size-5" />
+          </span>
+          <p className="text-sm font-semibold">Failed to load records</p>
+          <p className="max-w-md text-xs text-muted-foreground">{error}</p>
+          {onRetry && (
+            <Button variant="outline" size="sm" className="mt-1 h-9" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      );
+    }
+    if (slice.length === 0) {
+      if (hasFilters) {
+        return (
+          <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+            <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
+              <SearchX className="size-5" />
+            </span>
+            <p className="text-sm font-semibold">No records match your filters</p>
+            <p className="text-xs text-muted-foreground">
+              Try a different search term or clear the filters.
+            </p>
+            <Button variant="outline" size="sm" className="mt-1 h-10" onClick={clearAll}>
+              <X className="size-4" /> Clear filters
+            </Button>
+          </div>
+        );
+      }
+      if (emptyState) {
+        return <div className="px-4 py-10">{emptyState}</div>;
+      }
+      return (
+        <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
+          <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
+            <Inbox className="size-5" />
+          </span>
+          <p className="text-sm font-semibold">No records yet</p>
+          <p className="text-xs text-muted-foreground">There are no records to display right now.</p>
+        </div>
+      );
+    }
+    return null;
+  })();
 
   return (
     <div className="panel w-full overflow-hidden">
@@ -136,14 +218,28 @@ export function DataTable<T>({
                 setPage(1);
               }}
               placeholder={searchPlaceholder}
-              className="h-9 pl-8 text-sm"
+              aria-label={searchPlaceholder}
+              className="h-9 pl-8 pr-8 text-sm"
             />
+            {term && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => {
+                  setTerm("");
+                  setPage(1);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <X className="size-3.5" />
+              </button>
+            )}
           </div>
         )}
 
-        <div className="hidden flex-wrap items-center gap-2 lg:flex">{filterControls}</div>
+        <div className="hidden flex-wrap items-center gap-2 lg:flex">{filterControls(false)}</div>
 
-        <div className="flex items-center gap-2 lg:hidden">
+        <div className="flex flex-wrap items-center gap-2 lg:hidden">
           {filters.length > 0 && (
             <Sheet>
               <SheetTrigger asChild>
@@ -162,16 +258,24 @@ export function DataTable<T>({
                   <SheetTitle>Filters</SheetTitle>
                 </SheetHeader>
                 <div className="flex flex-col gap-3 p-4 pt-0">
-                  {filterControls}
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setValues({});
-                      setPage(1);
-                    }}
-                  >
-                    Clear all
-                  </Button>
+                  {filterControls(true)}
+                  <div className="mt-1 flex items-center justify-end gap-2">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        setValues({});
+                        setPage(1);
+                      }}
+                    >
+                      Clear all
+                    </Button>
+                    <SheetClose asChild>
+                      <Button type="button" size="sm">
+                        Done
+                      </Button>
+                    </SheetClose>
+                  </div>
                 </div>
               </SheetContent>
             </Sheet>
@@ -214,7 +318,9 @@ export function DataTable<T>({
                   {c.header}
                 </th>
               ))}
-              {rowAction && <th className="sticky right-0 w-12 bg-muted px-3 py-2.5" />}
+              {rowAction && (
+                <th className="sticky right-0 w-12 border-l border-border/60 bg-muted/50 px-3 py-2.5" />
+              )}
             </tr>
           </thead>
           <tbody>
@@ -233,6 +339,7 @@ export function DataTable<T>({
                 </tr>
               ))}
             {!loading &&
+              !error &&
               slice.map((row) => (
                 <tr
                   key={getId(row)}
@@ -256,7 +363,7 @@ export function DataTable<T>({
                   ))}
                   {rowAction && (
                     <td
-                      className="sticky right-0 bg-card px-3 py-2.5 text-right group-hover:bg-muted"
+                      className="sticky right-0 border-l border-border/60 bg-card px-3 py-2.5 text-right group-hover:bg-muted"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {rowAction(row)}
@@ -266,22 +373,7 @@ export function DataTable<T>({
               ))}
           </tbody>
         </table>
-        {!loading && slice.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
-            <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
-              <SearchX className="size-5" />
-            </span>
-            <p className="text-sm font-semibold">No records match your filters</p>
-            <p className="text-xs text-muted-foreground">
-              Try a different search term or clear the filters.
-            </p>
-            {(term || activeFilters > 0) && (
-              <Button variant="outline" size="sm" className="mt-1 h-10" onClick={clearAll}>
-                <X className="size-4" /> Clear filters
-              </Button>
-            )}
-          </div>
-        )}
+        {statePanel}
       </div>
 
       {/* Mobile cards */}
@@ -298,6 +390,7 @@ export function DataTable<T>({
             </div>
           ))}
         {!loading &&
+          !error &&
           slice.map((row) => (
             <div key={getId(row)} className="rounded-lg border border-border bg-card p-3">
               <div className="flex items-start justify-between gap-2">
@@ -311,22 +404,7 @@ export function DataTable<T>({
               </div>
             </div>
           ))}
-        {!loading && slice.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
-            <span className="grid size-10 place-items-center rounded-full bg-muted text-muted-foreground">
-              <SearchX className="size-5" />
-            </span>
-            <p className="text-sm font-semibold">No records match your filters</p>
-            <p className="text-xs text-muted-foreground">
-              Try a different search term or clear the filters.
-            </p>
-            {(term || activeFilters > 0) && (
-              <Button variant="outline" size="sm" className="mt-1 h-10" onClick={clearAll}>
-                <X className="size-4" /> Clear filters
-              </Button>
-            )}
-          </div>
-        )}
+        {statePanel}
       </div>
 
       <div className="flex items-center justify-between gap-2 border-t border-border px-3 py-2.5">
